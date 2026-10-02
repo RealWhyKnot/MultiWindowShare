@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
+[ -f "$repo_root/scripts/precommit.ps1" ] || exit 0
+
+pwsh_bin=""
+for c in pwsh pwsh.exe powershell.exe powershell; do
+  if command -v "$c" >/dev/null 2>&1; then pwsh_bin="$c"; break; fi
+done
+
+if [ -z "$pwsh_bin" ]; then
+  echo "pre-commit BLOCKED: PowerShell not found." >&2
+  exit 1
+fi
+
+if ! command -v dotnet >/dev/null 2>&1; then
+  echo "pre-commit BLOCKED: dotnet not found." >&2
+  exit 1
+fi
+
+"$pwsh_bin" -NoProfile -ExecutionPolicy Bypass -File "$repo_root/scripts/precommit.ps1"
+if [ "$?" -ne 0 ]; then
+  echo "pre-commit BLOCKED: fix the step above." >&2
+  exit 1
+fi
+
+exit 0

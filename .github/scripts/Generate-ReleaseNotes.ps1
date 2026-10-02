@@ -16,7 +16,9 @@ param(
     [Parameter(Mandatory=$true)]
     [string] $IntegrityName,
 
-    [string] $RepoRoot
+    [string] $RepoRoot,
+
+    [string] $Ref
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,12 +38,12 @@ if ([string]::IsNullOrWhiteSpace($changeText)) {
 # A first release has no prior tag, so this probe is expected to fail. Keep the failure soft and
 # clear the exit code, or the workflow step inherits it and fails after the notes are written.
 function Get-PriorTag {
-    param([string] $Tag, [string] $RepoRoot)
+    param([string] $Ref, [string] $RepoRoot)
 
     $ErrorActionPreference = 'Continue'
     Push-Location $RepoRoot
     try {
-        $described = & git describe --tags --abbrev=0 "$Tag^" 2>$null
+        $described = & git describe --tags --abbrev=0 $Ref 2>$null
         $found = $LASTEXITCODE -eq 0
         $global:LASTEXITCODE = 0
         if ($found -and -not [string]::IsNullOrWhiteSpace($described)) {
@@ -54,7 +56,8 @@ function Get-PriorTag {
     }
 }
 
-$priorTag = Get-PriorTag -Tag $Tag -RepoRoot $RepoRoot
+if (-not $Ref) { $Ref = "$Tag^" }
+$priorTag = Get-PriorTag -Ref $Ref -RepoRoot $RepoRoot
 
 $lines = New-Object System.Collections.Generic.List[string]
 $lines.Add("MultiWindowShare $version") | Out-Null

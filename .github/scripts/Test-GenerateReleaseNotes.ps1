@@ -72,6 +72,19 @@ try {
     if ($LASTEXITCODE -ne 0) {
         throw "Release notes left exit code $LASTEXITCODE behind on the follow-up release."
     }
+
+    & git -C $root commit -q --allow-empty -m 'third'
+    $untagged = & (Join-Path $PSScriptRoot 'Generate-ReleaseNotes.ps1') `
+        -Tag 'v2026.8.20.0' `
+        -Repo 'RealWhyKnot/MultiWindowShare' `
+        -ZipName 'MultiWindowShare-v2026.8.20.0-win-x64.zip' `
+        -IntegrityName 'MultiWindowShare-v2026.8.20.0.integrity.tsv' `
+        -RepoRoot $root `
+        -Ref 'HEAD'
+
+    if (($untagged -join "`n") -notmatch 'compare/v2026\.8\.19\.0\.\.\.v2026\.8\.20\.0') {
+        throw 'Release notes must link the comparison range from -Ref when the tag does not exist yet.'
+    }
 }
 finally {
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue

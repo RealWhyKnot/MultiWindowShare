@@ -58,7 +58,7 @@ The video half works. Picking several windows tiles them into one shared surface
     ./lint.ps1 -Check
     ./test.ps1
 
-Needs the .NET 10 SDK (pinned in `global.json`) on Windows. `build.ps1` also activates `.githooks/`.
+Needs the .NET 10 SDK (pinned in `global.json`) on Windows. `build.ps1` also activates `.githooks/`, whose `pre-commit` hook runs the lint, build, test and publish checks before each commit.
 
 Three flags help when something looks wrong:
 
@@ -70,7 +70,7 @@ Three flags help when something looks wrong:
 
     ./build.ps1 -Release
 
-Produces a compressed, self-contained, single-exe win-x64 zip under `release/`. Tagging `vYYYY.M.D.N` builds and publishes the same zip as a GitHub release; see [.github/RELEASE_WORKFLOW.md](.github/RELEASE_WORKFLOW.md).
+Produces a compressed, self-contained, single-exe win-x64 zip under `release/`. `./scripts/release.ps1` builds the same zip, tags the commit and publishes it as a GitHub release (`-DryRun` stops before any commit, tag, push or publish); see [.github/RELEASE_WORKFLOW.md](.github/RELEASE_WORKFLOW.md).
 
 ## Requirements
 

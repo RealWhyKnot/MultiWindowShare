@@ -21,7 +21,7 @@ By contributing, you agree that your contribution may be distributed under GPL-3
     ./test.ps1
 
 `build.ps1` also activates `.githooks/`, which stamps commit subjects with the build version and
-runs lint and build on push.
+runs lint, build, tests and a publish smoke before each commit.
 
 Commit subjects follow conventional commits: `type(scope): description`. The types that reach the
 changelog are `feat`, `fix`, `perf`, `refactor`, `revert`, and `chore(deps)`.

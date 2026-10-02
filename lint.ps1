@@ -27,16 +27,24 @@ function Invoke-Step {
 function Get-ChangedCSharpFiles {
     param([string] $Base)
 
-    $files = @()
-    $output = & git diff --name-only --diff-filter=ACMRT "$Base...HEAD" 2>$null
+    $output = @()
+    $committed = & git diff --name-only --diff-filter=ACMRT "$Base...HEAD" 2>$null
     if ($LASTEXITCODE -ne 0) {
-        $output = & git diff --name-only --diff-filter=ACMRT "$Base..HEAD" 2>$null
+        $committed = & git diff --name-only --diff-filter=ACMRT "$Base..HEAD" 2>$null
     }
-    if ($LASTEXITCODE -ne 0 -or -not $output) {
-        return @()
+    if ($LASTEXITCODE -eq 0 -and $committed) {
+        $output += @($committed)
     }
+    $global:LASTEXITCODE = 0
 
-    foreach ($file in @($output)) {
+    $staged = & git diff --cached --name-only --diff-filter=ACMRT 2>$null
+    if ($LASTEXITCODE -eq 0 -and $staged) {
+        $output += @($staged)
+    }
+    $global:LASTEXITCODE = 0
+
+    $files = @()
+    foreach ($file in @($output | Select-Object -Unique)) {
         if ($file -match '\.cs$' -and
             $file -notmatch '(^|/)(bin|obj|build|release|stage)(/|$)') {
             $files += $file
@@ -45,11 +53,10 @@ function Get-ChangedCSharpFiles {
     return $files
 }
 
-Invoke-Step -Name "workflow script syntax" -Command {
-    ./.github/scripts/Test-WorkflowSyntax.ps1
+Invoke-Step -Name "script syntax and tests" -Command {
+    ./.github/scripts/Test-ScriptSyntax.ps1
     ./.github/scripts/Test-UpdateChangelog.ps1
     ./.github/scripts/Test-GenerateReleaseNotes.ps1
-    ./.github/scripts/Test-NightlyBetaPlan.ps1
 }
 
 if (-not $NoRestore) {
