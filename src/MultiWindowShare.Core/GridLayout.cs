@@ -4,62 +4,140 @@ public readonly record struct Tile(int X, int Y, int Width, int Height);
 
 public readonly record struct SourceSize(int Width, int Height);
 
+public readonly record struct FittedLayout(int Width, int Height, IReadOnlyList<Tile> Tiles);
+
 public static class GridLayout
 {
     // Minimized windows report no size until their first frame; a 16:9 stand-in keeps their slot.
     private const double FallbackAspect = 16 / 9.0;
+
+    private const double CropScoreMargin = 1e-3;
 
     // Packs one final letterboxed rect per source, index-aligned with the input and never reordered.
     // Every arrangement in a small candidate set is scored by total displayed area and the best one
     // wins, so utilization can only match or beat a plain square grid. Aspect is always preserved.
     public static IReadOnlyList<Tile> Compute(IReadOnlyList<SourceSize> sources, int canvasWidth, int canvasHeight)
     {
-        int n = sources.Count;
-        if (n == 0 || canvasWidth <= 0 || canvasHeight <= 0)
+        if (sources.Count == 0 || canvasWidth <= 0 || canvasHeight <= 0)
         {
             return [];
         }
 
-        var aspects = new double[n];
-        for (int i = 0; i < n; i++)
+        return Best(Aspects(sources), canvasWidth, canvasHeight, cropped: false).Tiles;
+    }
+
+    public static FittedLayout Fit(IReadOnlyList<SourceSize> sources, int boxWidth, int boxHeight)
+    {
+        if (sources.Count == 0 || boxWidth <= 0 || boxHeight <= 0)
+        {
+            return new FittedLayout(Math.Max(boxWidth, 2), Math.Max(boxHeight, 2), []);
+        }
+
+        (Tile[] tiles, double scale) = Best(Aspects(sources), boxWidth, boxHeight, cropped: true);
+
+        double largestSourceRatio = 0;
+        for (int i = 0; i < tiles.Length; i++)
+        {
+            if (sources[i].Width > 0 && sources[i].Height > 0)
+            {
+                largestSourceRatio = Math.Max(largestSourceRatio, sources[i].Width / (tiles[i].Width * scale));
+            }
+        }
+
+        if (largestSourceRatio > 0)
+        {
+            scale *= Math.Min(1, largestSourceRatio);
+        }
+
+        (int minX, int minY, int maxX, int maxY) = Bounds(tiles);
+        var fitted = new Tile[tiles.Length];
+        for (int i = 0; i < tiles.Length; i++)
+        {
+            Tile t = tiles[i];
+            int left = Scale(t.X - minX, scale);
+            int top = Scale(t.Y - minY, scale);
+            fitted[i] = new Tile(left, top, Scale(t.X + t.Width - minX, scale) - left, Scale(t.Y + t.Height - minY, scale) - top);
+        }
+
+        return new FittedLayout(EvenWithin(Scale(maxX - minX, scale), boxWidth), EvenWithin(Scale(maxY - minY, scale), boxHeight), fitted);
+    }
+
+    private static double[] Aspects(IReadOnlyList<SourceSize> sources)
+    {
+        var aspects = new double[sources.Count];
+        for (int i = 0; i < aspects.Length; i++)
         {
             SourceSize s = sources[i];
             aspects[i] = s.Width > 0 && s.Height > 0 ? s.Width / (double)s.Height : FallbackAspect;
         }
 
+        return aspects;
+    }
+
+    private static (Tile[] Tiles, double Scale) Best(double[] aspects, int canvasWidth, int canvasHeight, bool cropped)
+    {
+        int n = aspects.Length;
         Tile[]? best = null;
-        long bestScore = -1;
+        double bestScale = 1;
+        double bestScore = -1;
+
+        void Consider(Tile[] candidate)
+        {
+            double area = 0;
+            foreach (Tile t in candidate)
+            {
+                area += (double)t.Width * t.Height;
+            }
+
+            double scale = 1;
+            if (cropped)
+            {
+                (int minX, int minY, int maxX, int maxY) = Bounds(candidate);
+                scale = Math.Min(canvasWidth / (double)(maxX - minX), canvasHeight / (double)(maxY - minY));
+            }
+
+            double score = area * scale * scale;
+            if (best is null || score > (cropped ? bestScore * (1 + CropScoreMargin) : bestScore))
+            {
+                best = candidate;
+                bestScale = scale;
+                bestScore = score;
+            }
+        }
 
         // Justified candidates go first and ties keep the earlier candidate, so equal-area
         // arrangements prefer justified over uniform and fewer rows over more (two matching
         // windows land side by side, not stacked).
         for (int rows = 1; rows <= n; rows++)
         {
-            Consider(JustifiedRows(aspects, rows, canvasWidth, canvasHeight), ref best, ref bestScore);
+            Consider(JustifiedRows(aspects, rows, canvasWidth, canvasHeight));
         }
 
         for (int cols = n; cols >= 1; cols--)
         {
-            Consider(UniformGrid(aspects, cols, canvasWidth, canvasHeight), ref best, ref bestScore);
+            Consider(UniformGrid(aspects, cols, canvasWidth, canvasHeight));
         }
 
-        return best!;
+        return (best!, bestScale);
     }
 
-    private static void Consider(Tile[] candidate, ref Tile[]? best, ref long bestScore)
+    private static (int MinX, int MinY, int MaxX, int MaxY) Bounds(Tile[] tiles)
     {
-        long score = 0;
-        foreach (Tile t in candidate)
+        int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
+        foreach (Tile t in tiles)
         {
-            score += (long)t.Width * t.Height;
+            minX = Math.Min(minX, t.X);
+            minY = Math.Min(minY, t.Y);
+            maxX = Math.Max(maxX, t.X + t.Width);
+            maxY = Math.Max(maxY, t.Y + t.Height);
         }
 
-        if (score > bestScore)
-        {
-            best = candidate;
-            bestScore = score;
-        }
+        return (minX, minY, maxX, maxY);
     }
+
+    private static int Scale(int edge, double scale) => (int)Math.Round(edge * scale);
+
+    private static int EvenWithin(int size, int limit) => Math.Max(2, Math.Min(size + (size & 1), Math.Max(limit, 2)));
 
     // Every source in a row shares the row's height and gets width proportional to its aspect, so a
     // row has no internal bars; row heights grow to spend the whole canvas height where they can.
