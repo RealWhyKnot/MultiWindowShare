@@ -29,6 +29,7 @@ internal sealed class ProcessLoopbackCapture : IDisposable
     private readonly ManualResetEvent _started = new(false);
     private Thread? _thread;
     private volatile bool _running;
+    private volatile string? _fault;
     private Exception? _startError;
 
     public ProcessLoopbackCapture(int pid, AudioMix mix)
@@ -36,6 +37,8 @@ internal sealed class ProcessLoopbackCapture : IDisposable
         _pid = pid;
         _mix = mix;
     }
+
+    public string? Fault => _fault;
 
     public void Start()
     {
@@ -60,12 +63,13 @@ internal sealed class ProcessLoopbackCapture : IDisposable
     {
         _running = false;
         _packetReady.Set();
-        if (_thread is not null && _thread != Thread.CurrentThread)
-        {
-            _thread.Join(1000);
-        }
-
+        bool joined = _thread is null || _thread == Thread.CurrentThread || _thread.Join(1000);
         _mix.Remove(_pid);
+        if (joined)
+        {
+            _packetReady.Dispose();
+            _started.Dispose();
+        }
     }
 
     private void Run()
@@ -131,8 +135,12 @@ internal sealed class ProcessLoopbackCapture : IDisposable
                 }
             }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            if (_running)
+            {
+                _fault = AudioShare.Describe(ex);
+            }
         }
         finally
         {

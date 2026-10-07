@@ -43,7 +43,7 @@ MultiWindowShare always plays its mix into that sink. Per-process capture doesn'
 
 The source apps are left alone. They keep playing wherever they played before, so by default you hear them once, as usual, and your viewers hear the mix. To keep a source quiet on your side too, set its output to the same cable: Settings, System, Sound, Volume mixer, expand the app, Output device. Windows remembers that per app, so set it back when you're done.
 
-Sound follows processes, not windows. Two windows of one app send its sound once, and a browser window sends the sound of every tab in that browser. Two kinds of window send no sound, and the app says so when you pick them:
+Sound follows processes, not windows. Two windows of one app send its sound once, and a browser window sends the sound of every tab in that browser. An app's sound includes every process it started: share Steam's window and viewers also hear any game Steam launched. Two kinds of window send no sound, and the app says so when you pick them:
 
 - Discord's own windows. Their sound is the call, and sending it back into the call would echo.
 - An app that started MultiWindowShare, such as File Explorer when you launch it with a double-click. Windows counts MultiWindowShare as part of that app's process tree, so capturing the app would feed the mix back into itself.
@@ -61,7 +61,9 @@ Both steps are in the Sound control panel: `mmsys.cpl`, Playback tab, right-clic
 
 ## Status
 
-The video half works. Picking several windows tiles them into one shared surface, verified against live windows at their real resolutions. A source window animating at 60 fps shows up in the output at 60 fps. Earlier builds managed 5 to 8 fps: the render loop kept the GPU device locked through each vsync wait, and capture can't deliver a frame while it's locked. The picker shows a refreshing snapshot of each window, and the selection can change mid-share: toggling a window adds or drops its tile without restarting, closing a shared window frees its tile, and the layout re-packs around every size change. Audio follows the same selection. Each shared app's sound is captured, mixed and played into the chosen sink, and ticking or unticking a window adds or drops its app's sound mid-share. The buffers add about 80 ms of delay: 40 ms per app to absorb capture jitter and 40 ms on output.
+The video half works. Picking several windows tiles them into one shared surface, verified against live windows at their real resolutions. A source window animating at 60 fps shows up in the output at 60 fps. Earlier builds managed 5 to 8 fps: the render loop kept the GPU device locked through each vsync wait, and capture can't deliver a frame while it's locked. The picker shows a refreshing snapshot of each window, and the selection can change mid-share: toggling a window adds or drops its tile without restarting, closing a shared window frees its tile, and the layout re-packs around every size change.
+
+Audio follows the same selection. Each shared app's sound is captured, mixed and played into the chosen sink, and ticking or unticking a window adds or drops its app's sound mid-share. The buffers add about 80 ms of delay: 40 ms per app to absorb capture jitter and 40 ms on output. If the sink drops out, for example when another app takes it over in exclusive mode, sound comes back by itself within a few seconds of the sink being free again. An app whose capture fails is retried every 10 seconds, and a minimized Store app keeps sending sound. The status line under the controls shows how many apps are sending sound and why any window isn't.
 
 ## Layout
 
@@ -80,7 +82,7 @@ Needs the .NET 10 SDK (pinned in `global.json`) on Windows. `build.ps1` also act
 
 Three flags help when something looks wrong:
 
-    MultiWindowShare.exe --list      # windows the picker will offer
+    MultiWindowShare.exe --list      # windows the picker will offer, with the process whose sound each one sends
     MultiWindowShare.exe --devices   # playback devices, cables marked
     MultiWindowShare.exe --smoke     # capture a few windows, then check frame rate, the hidden output window, an outside capture of it, and a test tone through the saved audio sink
 

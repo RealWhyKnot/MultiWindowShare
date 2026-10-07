@@ -48,6 +48,7 @@ internal sealed class OutputWindow : NativeWindow
     private Thread? _renderThread;
     private volatile bool _running;
     private volatile bool _rebuildRequested;
+    private bool _closed;
     private volatile string? _failure;
     private int _boxWidth;
     private int _boxHeight;
@@ -155,11 +156,12 @@ internal sealed class OutputWindow : NativeWindow
 
     public void Close(string? error = null)
     {
-        if (Handle == IntPtr.Zero)
+        if (_closed)
         {
             return;
         }
 
+        _closed = true;
         _running = false;
         bool joined = _renderThread is null || _renderThread.Join(CloseJoinTimeoutMs);
         lock (_gate)
@@ -172,7 +174,11 @@ internal sealed class OutputWindow : NativeWindow
             _compositor = null;
         }
 
-        DestroyHandle();
+        if (Handle != IntPtr.Zero)
+        {
+            DestroyHandle();
+        }
+
         Closed?.Invoke(error);
     }
 

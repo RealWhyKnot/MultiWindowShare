@@ -66,7 +66,7 @@ internal static class Smoke
                 : $"only {live} of {targets.Count} sources delivered frames");
             ok = live > 0;
 
-            ok &= CheckAddRemove(compositor, all.Skip(targets.Count).ToList(), targets.Count);
+            ok &= CheckAddRemove(compositor, all.Skip(targets.Count).ToList());
             ok &= CheckFit(compositor, 1920, 1080);
             compositor.SetStreamBox(1280, 720);
             ok &= CheckFit(compositor, 1280, 720);
@@ -95,7 +95,24 @@ internal static class Smoke
             Gain = ToneGain,
         });
         output.Play();
-        Thread.Sleep(ToneLifetimeMs);
+
+        using var window = new Form
+        {
+            StartPosition = FormStartPosition.Manual,
+            Location = new System.Drawing.Point(-4000, -4000),
+            ClientSize = new System.Drawing.Size(320, 180),
+            ShowInTaskbar = false,
+            Text = "MultiWindowShare smoke tone",
+        };
+        using var lifetime = new System.Windows.Forms.Timer { Interval = ToneLifetimeMs };
+        lifetime.Tick += (_, _) => window.Close();
+        window.Shown += (_, _) =>
+        {
+            Console.WriteLine(window.Handle.ToInt64());
+            Console.Out.Flush();
+            lifetime.Start();
+        };
+        Application.Run(window);
     }
 
     private static bool CheckAudio(CaptureTarget ownWindow)
@@ -108,47 +125,54 @@ internal static class Smoke
             return true;
         }
 
-        using Process tone = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, ["--smoke-tone", sink.Id]) { UseShellExecute = false })!;
+        using Process tone = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, ["--smoke-tone", sink.Id])
+        {
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+        })!;
         try
         {
+            Task<string?> line = tone.StandardOutput.ReadLineAsync();
+            if (!line.Wait(ToneStartTimeoutMs) || !long.TryParse(line.Result, out long handle))
+            {
+                Console.WriteLine("audio failed: the tone helper never reported its window");
+                return false;
+            }
+
+            var toneWindow = new CaptureTarget(new IntPtr(handle), "MultiWindowShare smoke tone");
             Dictionary<int, ProcessEntry> processes = AudioShare.Snapshot();
             bool tree = processes.TryGetValue(tone.Id, out ProcessEntry child) && child.ParentId == Environment.ProcessId
                 && ProcessTree.IsAncestor(processes, Environment.ProcessId, tone.Id)
                 && !ProcessTree.IsAncestor(processes, tone.Id, Environment.ProcessId);
             Console.WriteLine(tree ? "process tree ok: the tone process is a child of this one" : "process tree failed: the snapshot lost the tone process's parent");
 
-            using var audio = new AudioShare(sink.Id);
-            IReadOnlyDictionary<IntPtr, string> refused = audio.Follow([ownWindow]);
-            bool guarded = refused.ContainsKey(ownWindow.Handle) && audio.SourceCount == 0;
-            Console.WriteLine(guarded ? "echo guard ok: refused sound from this process's own window" : "echo guard failed: captured this process's own sound");
-
-            IReadOnlyDictionary<int, string> failures = audio.Capture([tone.Id]);
-            foreach (string failure in failures.Values)
+            bool guarded;
+            bool mixed;
+            bool released;
+            using (var audio = new AudioShare(sink.Id))
             {
-                Console.WriteLine($"  {failure}");
+                IReadOnlyDictionary<IntPtr, string> refused = audio.Follow([ownWindow]);
+                guarded = refused.ContainsKey(ownWindow.Handle) && audio.SourceCount == 0;
+                Console.WriteLine(guarded ? "echo guard ok: refused sound from this process's own window" : "echo guard failed: captured this process's own sound");
+
+                mixed = CheckMix(audio, toneWindow, "audio mix");
+
+                audio.Follow([]);
+                Pump(200);
+                audio.TakePeak();
+                Pump(SettleMs);
+                float after = audio.TakePeak();
+                released = after < 0.001f && audio.SourceCount == 0;
+                Console.WriteLine(released ? "audio source removal ok" : $"audio source removal failed: peak {after:0.000}");
             }
 
-            var clock = Stopwatch.StartNew();
-            while (clock.ElapsedMilliseconds < ToneStartTimeoutMs && audio.TakePeak() < ToneGain / 2)
+            bool restarted;
+            using (var audio = new AudioShare(sink.Id))
             {
-                Pump(100);
+                restarted = CheckMix(audio, toneWindow, "audio restart");
             }
 
-            Pump(SettleMs);
-            audio.TakePeak();
-            Pump(MeasureMs);
-            float peak = audio.TakePeak();
-            bool mixed = failures.Count == 0 && Math.Abs(peak - ToneGain) < 0.02f;
-            Console.WriteLine($"{(mixed ? "audio mix ok" : "audio mix failed")}: peak {peak:0.000} from a {ToneGain:0.00} tone in another process, played into {audio.DeviceName}");
-
-            audio.Capture([]);
-            Pump(200);
-            audio.TakePeak();
-            Pump(SettleMs);
-            float after = audio.TakePeak();
-            bool released = after < 0.001f;
-            Console.WriteLine(released ? "audio source removal ok" : $"audio source removal failed: peak {after:0.000}");
-            return tree && guarded && mixed && released;
+            return tree && guarded && mixed && released && restarted;
         }
         finally
         {
@@ -156,7 +180,32 @@ internal static class Smoke
         }
     }
 
-    private static bool CheckAddRemove(GridCompositor compositor, List<CaptureTarget> spares, int baseline)
+    private static bool CheckMix(AudioShare audio, CaptureTarget source, string name)
+    {
+        var clock = Stopwatch.StartNew();
+        IReadOnlyDictionary<IntPtr, string> problems = audio.Follow([source]);
+        long followMs = clock.ElapsedMilliseconds;
+        foreach (string problem in problems.Values)
+        {
+            Console.WriteLine($"  {problem}");
+        }
+
+        clock.Restart();
+        while (clock.ElapsedMilliseconds < ToneStartTimeoutMs && audio.TakePeak() < ToneGain / 2)
+        {
+            Pump(100);
+        }
+
+        Pump(SettleMs);
+        audio.TakePeak();
+        Pump(MeasureMs);
+        float peak = audio.TakePeak();
+        bool ok = problems.Count == 0 && audio.SourceCount == 1 && Math.Abs(peak - ToneGain) < 0.02f;
+        Console.WriteLine($"{(ok ? $"{name} ok" : $"{name} failed")}: peak {peak:0.000} from a {ToneGain:0.00} tone in another process's window, played into {audio.DeviceName}, capture started in {followMs} ms");
+        return ok;
+    }
+
+    private static bool CheckAddRemove(GridCompositor compositor, List<CaptureTarget> spares)
     {
         if (spares.Count == 0)
         {
@@ -165,6 +214,7 @@ internal static class Smoke
         }
 
         CaptureTarget extra = spares[0];
+        int baseline = compositor.SourceStatuses().Count;
         compositor.AddSource(extra.Handle, extra.Title);
         RenderFrames(compositor, 30);
         int afterAdd = compositor.SourceStatuses().Count;
@@ -180,11 +230,17 @@ internal static class Smoke
 
     private static bool CheckFit(GridCompositor compositor, int boxWidth, int boxHeight)
     {
-        RenderFor(compositor, SettleMs);
-        FittedLayout expected = GridLayout.Fit(
-            [.. compositor.SourceStatuses().Select(s => new SourceSize(s.Width, s.Height))], boxWidth, boxHeight);
+        FittedLayout expected = default;
+        bool ok = false;
+        var clock = Stopwatch.StartNew();
+        while (!ok && clock.ElapsedMilliseconds < SettleMs * 4)
+        {
+            RenderFor(compositor, 100);
+            expected = GridLayout.Fit(
+                [.. compositor.SourceStatuses().Select(s => new SourceSize(s.Width, s.Height))], boxWidth, boxHeight);
+            ok = compositor.Width == expected.Width && compositor.Height == expected.Height;
+        }
 
-        bool ok = compositor.Width == expected.Width && compositor.Height == expected.Height;
         Console.WriteLine(ok
             ? $"canvas fits the {boxWidth}x{boxHeight} box at {compositor.Width}x{compositor.Height}"
             : $"canvas fit failed: {compositor.Width}x{compositor.Height}, expected {expected.Width}x{expected.Height}");
@@ -209,11 +265,35 @@ internal static class Smoke
         int before = compositor.SourceStatuses()[0].FramesArrived;
         RenderFor(compositor, MeasureMs);
         double fps = (compositor.SourceStatuses()[0].FramesArrived - before) * 1000.0 / MeasureMs;
-        output.Close();
 
         bool ok = fps >= MinimumFps;
         Console.WriteLine($"{(ok ? "source frame rate ok" : "source frame rate too low")}: {fps:0.#} fps from a {animated.PresentsPerSecond:0.#} fps window");
-        return ok;
+
+        System.Drawing.Size original = animated.ClientSize;
+        animated.ClientSize = new System.Drawing.Size(original.Width + 160, original.Height + 90);
+        System.Drawing.Size grown = animated.ClientSize;
+        SourceStatus status = default;
+        var clock = Stopwatch.StartNew();
+        while (clock.ElapsedMilliseconds < MeasureMs)
+        {
+            RenderFor(compositor, 100);
+            status = compositor.SourceStatuses()[0];
+            if (status.Width == grown.Width && status.Height == grown.Height)
+            {
+                break;
+            }
+        }
+
+        int arrived = status.FramesArrived;
+        RenderFor(compositor, SettleMs);
+        status = compositor.SourceStatuses()[0];
+        bool followed = status.Width == grown.Width && status.Height == grown.Height && status.FramesArrived > arrived;
+        Console.WriteLine(followed
+            ? $"source resize ok: capture follows {original.Width}x{original.Height} -> {grown.Width}x{grown.Height} and keeps delivering"
+            : $"source resize failed: capture is {status.Width}x{status.Height} after the window became {grown.Width}x{grown.Height}");
+        animated.ClientSize = original;
+        output.Close();
+        return ok && followed;
     }
 
     private static bool CheckHiddenOutput(IReadOnlyList<CaptureTarget> targets)
@@ -429,6 +509,12 @@ internal static class Smoke
         public string Title => "MultiWindowShare smoke animated source";
 
         public IntPtr Handle => _form.Handle;
+
+        public System.Drawing.Size ClientSize
+        {
+            get => _form.ClientSize;
+            set => _form.ClientSize = value;
+        }
 
         public double PresentsPerSecond => _presents * 1000.0 / Math.Max(1, _clock.ElapsedMilliseconds);
 

@@ -12,6 +12,7 @@ internal sealed class AudioShare : IDisposable
     private const int PrimeMs = 40;
     private const int MaxBufferedMs = 200;
     private const int OutputLatencyMs = 40;
+    private const int RetryMs = 10000;
     private const int SamplesPerMs = ProcessLoopbackCapture.SampleRate / 1000 * ProcessLoopbackCapture.Channels;
     private const uint SnapProcess = 0x00000002;
     private const uint ProcessQueryLimitedInformation = 0x1000;
@@ -20,9 +21,13 @@ internal sealed class AudioShare : IDisposable
 
     private readonly AudioMix _mix = new(PrimeMs * SamplesPerMs, MaxBufferedMs * SamplesPerMs);
     private readonly Dictionary<int, ProcessLoopbackCapture> _captures = [];
+    private readonly Dictionary<int, (long RetryAt, string Reason)> _failed = [];
+    private readonly Dictionary<IntPtr, int> _hosted = [];
     private readonly MMDevice _device;
-    private readonly WasapiOut _output;
+    private readonly WasapiOut? _output;
     private readonly MixProvider _provider;
+    private HashSet<int> _plannedPids = [];
+    private AudioPlan? _plan;
 
     public AudioShare(string deviceId)
     {
@@ -30,16 +35,16 @@ internal sealed class AudioShare : IDisposable
         _device = enumerator.GetDevice(deviceId);
         DeviceName = _device.FriendlyName;
         _provider = new MixProvider(_mix);
-        _output = new WasapiOut(_device, AudioClientShareMode.Shared, true, OutputLatencyMs);
         try
         {
-            _output.PlaybackStopped += (_, e) => Stopped?.Invoke(e.Exception?.Message ?? "audio output stopped");
+            _output = new WasapiOut(_device, AudioClientShareMode.Shared, true, OutputLatencyMs);
+            _output.PlaybackStopped += (_, e) => Stopped?.Invoke(e.Exception is null ? "audio output stopped" : Describe(e.Exception));
             _output.Init(_provider);
             _output.Play();
         }
         catch
         {
-            _output.Dispose();
+            _output?.Dispose();
             _device.Dispose();
             throw;
         }
@@ -57,9 +62,23 @@ internal sealed class AudioShare : IDisposable
     {
         var problems = new Dictionary<IntPtr, string>();
         var owners = new Dictionary<int, List<CaptureTarget>>();
+        foreach (IntPtr gone in _hosted.Keys.Except(targets.Select(t => t.Handle)).ToList())
+        {
+            _hosted.Remove(gone);
+        }
+
         foreach (CaptureTarget target in targets)
         {
-            int pid = AudioProcessOf(target.Handle);
+            int pid = AudioProcessOf(target.Handle, out bool unresolved);
+            if (!unresolved)
+            {
+                _hosted[target.Handle] = pid;
+            }
+            else if (_hosted.TryGetValue(target.Handle, out int last) && ProcessName(last).Length > 0)
+            {
+                pid = last;
+            }
+
             if (pid == 0)
             {
                 continue;
@@ -79,8 +98,13 @@ internal sealed class AudioShare : IDisposable
             list.Add(target);
         }
 
-        AudioPlan plan = ProcessTree.Plan(Snapshot(), Environment.ProcessId, owners.Keys);
-        foreach (int pid in plan.ContainsSelf)
+        if (_plan is null || !_plannedPids.SetEquals(owners.Keys))
+        {
+            _plan = ProcessTree.Plan(Snapshot(), Environment.ProcessId, owners.Keys);
+            _plannedPids = [.. owners.Keys];
+        }
+
+        foreach (int pid in _plan.ContainsSelf)
         {
             foreach (CaptureTarget target in owners[pid])
             {
@@ -88,7 +112,7 @@ internal sealed class AudioShare : IDisposable
             }
         }
 
-        foreach (KeyValuePair<int, string> failure in Capture(plan.Capture))
+        foreach (KeyValuePair<int, string> failure in Capture(_plan.Capture))
         {
             foreach (CaptureTarget target in owners[failure.Key])
             {
@@ -101,24 +125,47 @@ internal sealed class AudioShare : IDisposable
 
     public IReadOnlyDictionary<int, string> Capture(IReadOnlyCollection<int> pids)
     {
-        foreach (int pid in _captures.Keys.Except(pids).ToList())
+        var failures = new Dictionary<int, string>();
+        foreach ((int pid, ProcessLoopbackCapture capture) in _captures.ToList())
         {
-            _captures[pid].Dispose();
+            string? fault = capture.Fault;
+            if (pids.Contains(pid) && fault is null)
+            {
+                continue;
+            }
+
+            capture.Dispose();
             _captures.Remove(pid);
+            if (fault is not null && pids.Contains(pid))
+            {
+                _failed[pid] = (Environment.TickCount64 + RetryMs, $"sound capture stopped: {fault}");
+            }
         }
 
-        var failures = new Dictionary<int, string>();
+        foreach (int pid in _failed.Keys.Except(pids).ToList())
+        {
+            _failed.Remove(pid);
+        }
+
         foreach (int pid in pids.Except(_captures.Keys).ToList())
         {
+            if (_failed.TryGetValue(pid, out (long RetryAt, string Reason) failed) && Environment.TickCount64 < failed.RetryAt)
+            {
+                failures[pid] = failed.Reason;
+                continue;
+            }
+
             var capture = new ProcessLoopbackCapture(pid, _mix);
             try
             {
                 capture.Start();
                 _captures[pid] = capture;
+                _failed.Remove(pid);
             }
             catch (Exception ex)
             {
-                failures[pid] = $"sound capture failed: {ex.Message}";
+                failures[pid] = $"sound capture failed: {Describe(ex)}";
+                _failed[pid] = (Environment.TickCount64 + RetryMs, failures[pid]);
             }
         }
 
@@ -133,12 +180,24 @@ internal sealed class AudioShare : IDisposable
         }
 
         _captures.Clear();
-        _output.Dispose();
+        _output?.Dispose();
         _device.Dispose();
     }
 
-    private static int AudioProcessOf(IntPtr hwnd)
+    public static string Describe(Exception ex) => unchecked((uint)ex.HResult) switch
     {
+        0x88890004 => "the device was removed, disabled or reconfigured",
+        0x8889000A => "another app is using the device in exclusive mode",
+        0x8889000E => "exclusive mode is not allowed on the device",
+        0x8889000F => "the device could not be opened",
+        0x88890010 => "the Windows Audio service is not running",
+        0x80070490 => "the device is not connected",
+        _ => ex.Message,
+    };
+
+    internal static int AudioProcessOf(IntPtr hwnd, out bool unresolved)
+    {
+        unresolved = false;
         GetWindowThreadProcessId(hwnd, out int pid);
         if (pid == 0 || !string.Equals(ProcessName(pid), "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase))
         {
@@ -157,13 +216,14 @@ internal sealed class AudioShare : IDisposable
 
             return true;
         }, IntPtr.Zero);
+        unresolved = hosted == pid;
         return hosted;
     }
 
     private static bool IsCallApp(int pid) =>
         CallApps.Contains(ProcessName(pid), StringComparer.OrdinalIgnoreCase);
 
-    private static string ProcessName(int pid)
+    internal static string ProcessName(int pid)
     {
         try
         {

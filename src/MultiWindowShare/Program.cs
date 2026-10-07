@@ -34,7 +34,8 @@ internal static class Program
         {
             foreach (CaptureTarget target in WindowEnumerator.TopLevelWindows(Environment.ProcessId))
             {
-                Console.WriteLine($"0x{target.Handle.ToInt64():X}  {target.Title}");
+                int pid = AudioShare.AudioProcessOf(target.Handle, out _);
+                Console.WriteLine($"0x{target.Handle.ToInt64():X}  {AudioShare.ProcessName(pid)} {pid}  {target.Title}");
             }
 
             return;

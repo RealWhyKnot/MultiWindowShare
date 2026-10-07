@@ -7,22 +7,26 @@ namespace MultiWindowShare.UI;
 
 internal sealed class MainForm : Form
 {
+    private const int AudioCheckMs = 2000;
+
     private readonly WindowPicker _picker = new() { Dock = DockStyle.Fill };
     private readonly ComboBox _sink = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly ComboBox _resolution = new() { Width = 150, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly Button _start = new() { Text = "Start", Width = 90 };
-    private readonly Label _status = new() { Dock = DockStyle.Fill, AutoEllipsis = true };
+    private readonly Label _status = new() { Dock = DockStyle.Fill };
+    private readonly System.Windows.Forms.Timer _audioCheck = new() { Interval = AudioCheckMs };
     private readonly AppSettings _settings = AppSettings.Load();
     private readonly HashSet<IntPtr> _audioWarned = [];
     private OutputWindow? _output;
     private AudioShare? _audio;
     private string _audioStatus = string.Empty;
+    private bool _loadingSinks;
 
     public MainForm()
     {
         Text = "MultiWindowShare";
         Icon = AppIcon.Value;
-        ClientSize = new Size(560, 484);
+        ClientSize = new Size(560, 524);
         StartPosition = FormStartPosition.CenterScreen;
         RestoreGeometry();
 
@@ -32,7 +36,7 @@ internal sealed class MainForm : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
 
         layout.Controls.Add(new Label { Text = "Windows to share (toggle any time, even mid-share)", Dock = DockStyle.Fill }, 0, 0);
         layout.Controls.Add(_picker, 0, 1);
@@ -53,11 +57,15 @@ internal sealed class MainForm : Form
         _picker.TargetUnchecked += hwnd =>
         {
             _output?.RemoveSource(hwnd);
-            SyncAudio();
+            SyncAudio(warn: true);
         };
+        _audioCheck.Tick += (_, _) => CheckAudio();
+        _sink.DropDown += (_, _) => LoadAudioSinks();
+        _sink.SelectedIndexChanged += (_, _) => OnSinkChanged();
 
         LoadAudioSinks();
         LoadResolutions();
+        ShowStatus();
     }
 
     private void LoadResolutions()
@@ -97,36 +105,54 @@ internal sealed class MainForm : Form
 
     private void LoadAudioSinks()
     {
-        int selected = 0;
+        string? current = (_sink.SelectedItem as AudioEndpoint)?.Id ?? _settings.SinkDeviceId;
         IReadOnlyList<AudioEndpoint> endpoints = AudioEndpoints.Render();
-        for (int i = 0; i < endpoints.Count; i++)
+        int selected = current is null && endpoints.Count > 0 ? 0 : -1;
+        _loadingSinks = true;
+        try
         {
-            _sink.Items.Add(endpoints[i]);
-            if (endpoints[i].Id == _settings.SinkDeviceId)
+            _sink.BeginUpdate();
+            _sink.Items.Clear();
+            for (int i = 0; i < endpoints.Count; i++)
             {
-                selected = i;
+                _sink.Items.Add(endpoints[i]);
+                if (endpoints[i].Id == current)
+                {
+                    selected = i;
+                }
             }
-        }
 
-        if (_sink.Items.Count > 0)
-        {
             _sink.SelectedIndex = selected;
+            _sink.EndUpdate();
+        }
+        finally
+        {
+            _loadingSinks = false;
+        }
+    }
+
+    private void OnSinkChanged()
+    {
+        if (_loadingSinks)
+        {
+            return;
         }
 
-        _sink.SelectedIndexChanged += (_, _) =>
+        if (_sink.SelectedItem is AudioEndpoint endpoint)
         {
-            if (_sink.SelectedItem is AudioEndpoint endpoint)
-            {
-                _settings.SinkDeviceId = endpoint.Id;
-                _settings.Save();
-            }
+            _settings.SinkDeviceId = endpoint.Id;
+            _settings.Save();
+        }
 
-            if (_output is not null)
-            {
-                StopAudio();
-                StartAudio();
-            }
-        };
+        if (_output is not null)
+        {
+            StopAudio();
+            StartAudio();
+        }
+        else
+        {
+            ShowStatus();
+        }
     }
 
     private void ToggleShare()
@@ -144,25 +170,20 @@ internal sealed class MainForm : Form
             return;
         }
 
-        if (_sink.SelectedItem is AudioEndpoint endpoint)
-        {
-            _settings.SinkDeviceId = endpoint.Id;
-            _settings.Save();
-        }
-
         var output = new OutputWindow(targets, _settings.CanvasWidth, _settings.CanvasHeight);
         output.SourceClosed += hwnd =>
         {
             _picker.SetChecked(hwnd, false);
-            SyncAudio();
+            SyncAudio(warn: false);
         };
-        output.CanvasResized += (_, _) => ShowSharing();
+        output.CanvasResized += (_, _) => ShowStatus();
         output.Closed += error =>
         {
             _output = null;
+            _audioCheck.Stop();
             StopAudio();
             _start.Text = "Start";
-            _status.Text = string.Empty;
+            ShowStatus();
             if (error is not null)
             {
                 MessageBox.Show(this, error, "MultiWindowShare", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -170,6 +191,7 @@ internal sealed class MainForm : Form
         };
         _output = output;
         _start.Text = "Stop";
+        _audioWarned.Clear();
 
         IReadOnlyList<string> failed;
         try
@@ -183,6 +205,7 @@ internal sealed class MainForm : Form
         }
 
         StartAudio();
+        _audioCheck.Start();
         if (failed.Count > 0)
         {
             MessageBox.Show(this, $"Could not capture:\n{string.Join('\n', failed)}", "MultiWindowShare",
@@ -190,21 +213,48 @@ internal sealed class MainForm : Form
         }
     }
 
-    private void ShowSharing()
+    private void ShowStatus()
     {
         if (_output is not null)
         {
-            _status.Text = $"Sharing {_output.CanvasWidth}x{_output.CanvasHeight} off-screen, {_audioStatus}. In Discord, share the window \"{OutputWindow.Title}\" with sound on.";
+            _status.Text = $"Sharing {_output.CanvasWidth}x{_output.CanvasHeight} off-screen. {_audioStatus}\n"
+                + $"In Discord, share the window \"{OutputWindow.Title}\" with sound on.";
+        }
+        else if (_sink.SelectedItem is not AudioEndpoint endpoint)
+        {
+            _status.Text = "Tick the windows to share, then press Start. Pick an audio sink to send their sound too.";
+        }
+        else
+        {
+            _status.Text = "Tick the windows to share, then press Start." + (endpoint.IsVirtual
+                ? string.Empty
+                : $"\n{endpoint.Name} is a speaker. The mix would play out loud on top of the apps themselves; pick a virtual cable to keep it silent.");
+        }
+    }
+
+    private void CheckAudio()
+    {
+        if (_output is null)
+        {
+            return;
+        }
+
+        if (_audio is null)
+        {
+            StartAudio();
+        }
+        else
+        {
+            SyncAudio(warn: false);
         }
     }
 
     private void StartAudio()
     {
-        _audioWarned.Clear();
         if (_sink.SelectedItem is not AudioEndpoint endpoint)
         {
-            _audioStatus = "no sound: no playback device to send it to";
-            ShowSharing();
+            _audioStatus = "No sound: pick an audio sink below the window list.";
+            ShowStatus();
             return;
         }
 
@@ -216,15 +266,15 @@ internal sealed class MainForm : Form
         }
         catch (Exception ex)
         {
-            _audioStatus = $"no sound: {ex.Message}";
-            ShowSharing();
+            _audioStatus = $"No sound: {endpoint.Name} could not be opened, {AudioShare.Describe(ex)}. Retrying.";
+            ShowStatus();
             return;
         }
 
-        SyncAudio();
+        SyncAudio(warn: true);
     }
 
-    private void SyncAudio()
+    private void SyncAudio(bool warn)
     {
         if (_audio is null)
         {
@@ -234,10 +284,14 @@ internal sealed class MainForm : Form
         IReadOnlyDictionary<IntPtr, string> problems = _audio.Follow(_picker.CheckedTargets);
         string[] fresh = [.. problems.Where(p => _audioWarned.Add(p.Key)).Select(p => p.Value)];
         _audioWarned.IntersectWith(problems.Keys);
+
         int count = _audio.SourceCount;
-        _audioStatus = $"sound from {count} app{(count == 1 ? string.Empty : "s")} into {_audio.DeviceName}";
-        ShowSharing();
-        if (fresh.Length > 0)
+        bool isVirtual = _sink.SelectedItem is AudioEndpoint { IsVirtual: true };
+        _audioStatus = $"Sound from {count} app{(count == 1 ? string.Empty : "s")} into {_audio.DeviceName}."
+            + (isVirtual ? string.Empty : " That device is a speaker, and the mix plays out loud next to the apps themselves.")
+            + (problems.Count == 0 ? string.Empty : $" No sound from {problems.Count} window{(problems.Count == 1 ? string.Empty : "s")}: {string.Join("; ", problems.Values)}");
+        ShowStatus();
+        if (warn && fresh.Length > 0)
         {
             MessageBox.Show(this, $"No sound from:\n{string.Join('\n', fresh)}", "MultiWindowShare",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -258,8 +312,8 @@ internal sealed class MainForm : Form
         }
 
         StopAudio();
-        _audioStatus = $"sound stopped: {reason}";
-        ShowSharing();
+        _audioStatus = $"Sound stopped: {reason}. Retrying.";
+        ShowStatus();
     }
 
     private void OnTargetChecked(CaptureTarget target)
@@ -280,7 +334,7 @@ internal sealed class MainForm : Form
             return;
         }
 
-        SyncAudio();
+        SyncAudio(warn: true);
     }
 
     private void RestoreGeometry()
@@ -301,6 +355,7 @@ internal sealed class MainForm : Form
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         _output?.Close();
+        _audioCheck.Stop();
         Rectangle bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
         _settings.MainWindowX = bounds.X;
         _settings.MainWindowY = bounds.Y;
@@ -308,6 +363,16 @@ internal sealed class MainForm : Form
         _settings.MainWindowHeight = bounds.Height;
         _settings.Save();
         base.OnFormClosing(e);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _audioCheck.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 
     private sealed record StreamBox(string Name, int Width, int Height)

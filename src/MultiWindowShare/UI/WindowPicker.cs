@@ -156,8 +156,19 @@ internal sealed class WindowPicker : ListView
                     break;
                 }
 
-                Bitmap? thumb = PreviewCapture.TryCapture(window.Handle, ref scratch, ThumbWidth, ThumbHeight)
-                    ?? PreviewCapture.IconThumb(window.Handle, ThumbWidth, ThumbHeight);
+                Bitmap? thumb;
+                try
+                {
+                    thumb = PreviewCapture.TryCapture(window.Handle, ref scratch, ThumbWidth, ThumbHeight)
+                        ?? PreviewCapture.IconThumb(window.Handle, ThumbWidth, ThumbHeight);
+                }
+                catch (Exception)
+                {
+                    scratch?.Dispose();
+                    scratch = null;
+                    thumb = null;
+                }
+
                 if (thumb is not null)
                 {
                     thumbs[window.Handle] = thumb;

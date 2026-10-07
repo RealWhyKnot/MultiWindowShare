@@ -12,6 +12,7 @@ internal static class PreviewCapture
     private const nint IconSmall2 = 2;
     private const int GclpHicon = -14;
     private const uint SmtoAbortIfHung = 2;
+    private const int MaxCaptureEdge = 8192;
 
     // Paints hwnd into the reusable scratch bitmap, then scales the result into a fresh thumbnail,
     // aspect preserved. Returns null when the window is minimized, hung, or refuses to paint.
@@ -24,7 +25,7 @@ internal static class PreviewCapture
 
         int width = rect.Right - rect.Left;
         int height = rect.Bottom - rect.Top;
-        if (width <= 0 || height <= 0)
+        if (width <= 0 || height <= 0 || width > MaxCaptureEdge || height > MaxCaptureEdge)
         {
             return null;
         }

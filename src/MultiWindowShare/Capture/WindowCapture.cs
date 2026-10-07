@@ -24,6 +24,7 @@ internal sealed class WindowCapture : IDisposable
     private readonly IDirect3DDevice _winRtDevice;
     private readonly Action<WindowCapture>? _onClosed;
 
+    private SizeInt32 _poolSize;
     private ID3D11Texture2D? _latest;
     private ID3D11ShaderResourceView? _view;
     private bool _disposed;
@@ -49,11 +50,12 @@ internal sealed class WindowCapture : IDisposable
 
         _item = CaptureInterop.CreateForWindow(hwnd);
         _item.Closed += OnItemClosed;
+        _poolSize = _item.Size;
         _pool = Direct3D11CaptureFramePool.CreateFreeThreaded(
             winRtDevice,
             PoolFormat,
             PoolBufferCount,
-            _item.Size);
+            _poolSize);
         _pool.FrameArrived += OnFrameArrived;
 
         _session = _pool.CreateCaptureSession(_item);
@@ -142,8 +144,9 @@ internal sealed class WindowCapture : IDisposable
         }
 
         // A resized window keeps producing frames at the old pool size until the pool is told.
-        if (size.Width > 0 && size.Height > 0 && (size.Width != _item.Size.Width || size.Height != _item.Size.Height))
+        if (size.Width > 0 && size.Height > 0 && (size.Width != _poolSize.Width || size.Height != _poolSize.Height))
         {
+            _poolSize = size;
             _pool.Recreate(_winRtDevice, PoolFormat, PoolBufferCount, size);
         }
     }
