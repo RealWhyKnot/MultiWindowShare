@@ -1,6 +1,10 @@
 using System.Windows.Forms;
 using MultiWindowShare.Capture;
 using MultiWindowShare.UI;
+using Vortice.Direct3D;
+using Vortice.Direct3D11;
+using Vortice.DXGI;
+using Vortice.Mathematics;
 
 namespace MultiWindowShare.App;
 
@@ -10,6 +14,10 @@ namespace MultiWindowShare.App;
 // is on the desktop.
 internal static class Smoke
 {
+    private const double MinimumFps = 30;
+    private const int MeasureMs = 2000;
+    private const int SettleMs = 700;
+
     public static int Run(int sourceCount, int frames)
     {
         List<CaptureTarget> all = [.. WindowEnumerator.TopLevelWindows(Environment.ProcessId)];
@@ -56,6 +64,11 @@ internal static class Smoke
 
         form.Close();
 
+        using (var animated = new AnimatedWindow())
+        {
+            ok &= CheckSourceFrameRate(animated);
+        }
+
         using (var output = new CompositorForm(targets, 1920, 1080))
         {
             output.StartPosition = FormStartPosition.Manual;
@@ -94,6 +107,31 @@ internal static class Smoke
 
         bool ok = afterAdd == baseline + 1 && afterRemove == baseline;
         Console.WriteLine(ok ? "runtime add/remove ok" : $"runtime add/remove failed: {afterAdd} then {afterRemove}");
+        return ok;
+    }
+
+    private static bool CheckSourceFrameRate(AnimatedWindow animated)
+    {
+        using var output = new Form
+        {
+            StartPosition = FormStartPosition.Manual,
+            Location = new System.Drawing.Point(-4000, -4000),
+            ClientSize = new System.Drawing.Size(640, 360),
+            ShowInTaskbar = false,
+            Text = "MultiWindowShare smoke fps",
+        };
+        output.Show();
+        using var compositor = new GridCompositor(output.Handle, 1920, 1080);
+        compositor.AddSource(animated.Handle, animated.Title);
+        RenderFor(compositor, SettleMs);
+
+        int before = compositor.SourceStatuses()[0].FramesArrived;
+        RenderFor(compositor, MeasureMs);
+        double fps = (compositor.SourceStatuses()[0].FramesArrived - before) * 1000.0 / MeasureMs;
+        output.Close();
+
+        bool ok = fps >= MinimumFps;
+        Console.WriteLine($"{(ok ? "source frame rate ok" : "source frame rate too low")}: {fps:0.#} fps from a {animated.PresentsPerSecond:0.#} fps window");
         return ok;
     }
 
@@ -138,8 +176,18 @@ internal static class Smoke
     {
         for (int i = 0; i < count; i++)
         {
+            compositor.WaitForFrame(100);
             compositor.Render();
             Application.DoEvents();
+        }
+    }
+
+    private static void RenderFor(GridCompositor compositor, int milliseconds)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (clock.ElapsedMilliseconds < milliseconds)
+        {
+            RenderFrames(compositor, 1);
         }
     }
 
@@ -161,5 +209,83 @@ internal static class Smoke
         }
 
         return live;
+    }
+
+    private sealed class AnimatedWindow : IDisposable
+    {
+        private readonly Form _form;
+        private readonly ID3D11Device _device;
+        private readonly ID3D11DeviceContext _context;
+        private readonly IDXGISwapChain1 _swapChain;
+        private readonly ID3D11RenderTargetView _target;
+        private readonly Thread _thread;
+        private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+        private volatile bool _running = true;
+        private int _presents;
+
+        public AnimatedWindow()
+        {
+            _form = new Form
+            {
+                FormBorderStyle = FormBorderStyle.None,
+                StartPosition = FormStartPosition.Manual,
+                Location = new System.Drawing.Point(-4000, 0),
+                ShowInTaskbar = false,
+                Text = Title,
+            };
+            _form.Show();
+            _form.ClientSize = new System.Drawing.Size(640, 360);
+
+            D3D11.D3D11CreateDevice(null!, DriverType.Hardware, DeviceCreationFlags.BgraSupport, null!,
+                out ID3D11Device? device, out ID3D11DeviceContext? context).CheckError();
+            _device = device!;
+            _context = context!;
+            using IDXGIFactory2 factory = DXGI.CreateDXGIFactory1<IDXGIFactory2>();
+            _swapChain = factory.CreateSwapChainForHwnd(_device, _form.Handle, new SwapChainDescription1
+            {
+                Width = 640,
+                Height = 360,
+                Format = Format.B8G8R8A8_UNorm,
+                BufferCount = 2,
+                BufferUsage = Usage.RenderTargetOutput,
+                SwapEffect = SwapEffect.FlipDiscard,
+                SampleDescription = new SampleDescription(1, 0),
+            });
+            using ID3D11Texture2D backBuffer = _swapChain.GetBuffer<ID3D11Texture2D>(0);
+            _target = _device.CreateRenderTargetView(backBuffer);
+            _thread = new Thread(Animate) { IsBackground = true, Name = "smoke-animated-source" };
+            _thread.Start();
+        }
+
+        public string Title => "MultiWindowShare smoke animated source";
+
+        public IntPtr Handle => _form.Handle;
+
+        public double PresentsPerSecond => _presents * 1000.0 / Math.Max(1, _clock.ElapsedMilliseconds);
+
+        private void Animate()
+        {
+            while (_running)
+            {
+                _context.OMSetRenderTargets(_target);
+                _context.ClearRenderTargetView(_target, new Color4((_presents % 60) / 60f, 0.3f, 0.6f, 1f));
+                _swapChain.Present(1, PresentFlags.None);
+                _presents++;
+            }
+        }
+
+        public void Dispose()
+        {
+            _running = false;
+            _thread.Join(1000);
+            _context.ClearState();
+            _context.Flush();
+            _target.Dispose();
+            _swapChain.Dispose();
+            _context.Dispose();
+            _device.Dispose();
+            _form.Close();
+            _form.Dispose();
+        }
     }
 }

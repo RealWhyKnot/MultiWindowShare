@@ -114,6 +114,7 @@ internal sealed class CompositorForm : Form
         {
             try
             {
+                _compositor?.WaitForFrame(100);
                 _compositor?.Render();
                 failures = 0;
             }

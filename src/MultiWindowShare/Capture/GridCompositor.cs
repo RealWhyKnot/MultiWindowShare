@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using MultiWindowShare.Core;
 using Vortice.D3DCompiler;
 using Vortice.Direct3D;
@@ -39,6 +40,7 @@ internal sealed class GridCompositor : IDisposable
     private const int SwapChainBufferCount = 2;
     // Present(1) ties the frame rate to the monitor refresh; it doubles as the frame limiter.
     private const uint PresentSyncInterval = 1;
+    private const SwapChainFlags SwapFlags = SwapChainFlags.FrameLatencyWaitableObject;
     private static readonly Color4 Background = new(0f, 0f, 0f, 1f);
 
     private readonly object _contextLock = new();
@@ -50,6 +52,7 @@ internal sealed class GridCompositor : IDisposable
     private readonly ID3D11VertexShader _vertexShader;
     private readonly ID3D11PixelShader _pixelShader;
     private readonly ID3D11SamplerState _sampler;
+    private readonly IntPtr _frameWaitable;
 
     private ID3D11RenderTargetView _renderTarget;
     private long _pendingSize;
@@ -73,6 +76,11 @@ internal sealed class GridCompositor : IDisposable
 
         _device = device!;
         _context = context!;
+        using (ID3D11Multithread multithread = _device.QueryInterface<ID3D11Multithread>())
+        {
+            multithread.SetMultithreadProtected(true);
+        }
+
         _winRtDevice = Direct3D11Interop.CreateWinRtDevice(_device);
 
         using IDXGIFactory2 factory = DXGI.CreateDXGIFactory1<IDXGIFactory2>();
@@ -87,9 +95,16 @@ internal sealed class GridCompositor : IDisposable
             SampleDescription = new SampleDescription(1, 0),
             AlphaMode = Vortice.DXGI.AlphaMode.Ignore,
             Scaling = Scaling.Stretch,
+            Flags = SwapFlags,
         };
 
         _swapChain = factory.CreateSwapChainForHwnd(_device, hwnd, description);
+        using (IDXGISwapChain2 swapChain2 = _swapChain.QueryInterface<IDXGISwapChain2>())
+        {
+            swapChain2.MaximumFrameLatency = 1;
+            _frameWaitable = swapChain2.FrameLatencyWaitableObject;
+        }
+
         using ID3D11Texture2D backBuffer = _swapChain.GetBuffer<ID3D11Texture2D>(0);
         _renderTarget = _device.CreateRenderTargetView(backBuffer);
 
@@ -160,6 +175,11 @@ internal sealed class GridCompositor : IDisposable
         Interlocked.Exchange(ref _pendingSize, ((long)width << 32) | (uint)height);
     }
 
+    public void WaitForFrame(uint timeoutMs)
+    {
+        WaitForSingleObjectEx(_frameWaitable, timeoutMs, true);
+    }
+
     public IReadOnlyList<SourceStatus> SourceStatuses()
     {
         lock (_contextLock)
@@ -202,9 +222,9 @@ internal sealed class GridCompositor : IDisposable
                 _context.PSSetShaderResource(0, source.View);
                 _context.Draw(3, 0);
             }
-        }
 
-        _swapChain.Present(PresentSyncInterval, PresentFlags.None);
+            _swapChain.Present(PresentSyncInterval, PresentFlags.None).CheckError();
+        }
     }
 
     private void ApplyPendingResize()
@@ -225,7 +245,7 @@ internal sealed class GridCompositor : IDisposable
         // Flip-model ResizeBuffers refuses while any backbuffer reference is alive.
         _context.UnsetRenderTargets();
         _renderTarget.Dispose();
-        _swapChain.ResizeBuffers(0, (uint)width, (uint)height, Format.Unknown, SwapChainFlags.None).CheckError();
+        _swapChain.ResizeBuffers(0, (uint)width, (uint)height, Format.Unknown, SwapFlags).CheckError();
         using ID3D11Texture2D backBuffer = _swapChain.GetBuffer<ID3D11Texture2D>(0);
         _renderTarget = _device.CreateRenderTargetView(backBuffer);
         Width = width;
@@ -269,14 +289,24 @@ internal sealed class GridCompositor : IDisposable
             }
 
             _sources.Clear();
+            _context.ClearState();
+            _renderTarget.Dispose();
+            _swapChain.Dispose();
+            _context.Flush();
         }
 
+        CloseHandle(_frameWaitable);
         _sampler.Dispose();
         _pixelShader.Dispose();
         _vertexShader.Dispose();
-        _renderTarget.Dispose();
-        _swapChain.Dispose();
+        _winRtDevice.Dispose();
         _context.Dispose();
         _device.Dispose();
     }
+
+    [DllImport("kernel32.dll")]
+    private static extern uint WaitForSingleObjectEx(IntPtr handle, uint milliseconds, bool alertable);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr handle);
 }
