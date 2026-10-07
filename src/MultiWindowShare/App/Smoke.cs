@@ -1,5 +1,7 @@
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using MultiWindowShare.Capture;
+using MultiWindowShare.Core;
 using MultiWindowShare.UI;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
@@ -57,34 +59,18 @@ internal static class Smoke
             ok = live > 0;
 
             ok &= CheckAddRemove(compositor, all.Skip(targets.Count).ToList(), targets.Count);
-            ok &= CheckResize(compositor);
+            ok &= CheckFit(compositor, 1920, 1080);
+            compositor.SetStreamBox(1280, 720);
+            ok &= CheckFit(compositor, 1280, 720);
         }
 
         ok &= CheckPreviews(targets);
 
         form.Close();
 
-        using (var animated = new AnimatedWindow())
-        {
-            ok &= CheckSourceFrameRate(animated);
-        }
-
-        using (var output = new CompositorForm(targets, 1920, 1080))
-        {
-            output.StartPosition = FormStartPosition.Manual;
-            output.Location = new System.Drawing.Point(-4000, -4000);
-            output.ShowInTaskbar = false;
-            output.Show();
-            for (int i = 0; i < 60; i++)
-            {
-                Application.DoEvents();
-                Thread.Sleep(16);
-            }
-
-            output.Close();
-        }
-
-        Console.WriteLine("output window open/close ok");
+        using var animated = new AnimatedWindow();
+        ok &= CheckSourceFrameRate(animated);
+        ok &= CheckHiddenOutput([.. targets, new CaptureTarget(animated.Handle, animated.Title)]);
         return ok ? 0 : 1;
     }
 
@@ -107,6 +93,19 @@ internal static class Smoke
 
         bool ok = afterAdd == baseline + 1 && afterRemove == baseline;
         Console.WriteLine(ok ? "runtime add/remove ok" : $"runtime add/remove failed: {afterAdd} then {afterRemove}");
+        return ok;
+    }
+
+    private static bool CheckFit(GridCompositor compositor, int boxWidth, int boxHeight)
+    {
+        RenderFor(compositor, SettleMs);
+        FittedLayout expected = GridLayout.Fit(
+            [.. compositor.SourceStatuses().Select(s => new SourceSize(s.Width, s.Height))], boxWidth, boxHeight);
+
+        bool ok = compositor.Width == expected.Width && compositor.Height == expected.Height;
+        Console.WriteLine(ok
+            ? $"canvas fits the {boxWidth}x{boxHeight} box at {compositor.Width}x{compositor.Height}"
+            : $"canvas fit failed: {compositor.Width}x{compositor.Height}, expected {expected.Width}x{expected.Height}");
         return ok;
     }
 
@@ -133,6 +132,94 @@ internal static class Smoke
         bool ok = fps >= MinimumFps;
         Console.WriteLine($"{(ok ? "source frame rate ok" : "source frame rate too low")}: {fps:0.#} fps from a {animated.PresentsPerSecond:0.#} fps window");
         return ok;
+    }
+
+    private static bool CheckHiddenOutput(IReadOnlyList<CaptureTarget> targets)
+    {
+        var output = new OutputWindow(targets, 1920, 1080);
+        string? closedWith = "never closed";
+        output.Closed += error => closedWith = error;
+        IReadOnlyList<string> failed = output.Open();
+        foreach (string failure in failed)
+        {
+            Console.WriteLine($"  could not capture {failure}");
+        }
+
+        Pump(SettleMs);
+
+        IntPtr hwnd = output.Handle;
+        bool ok = true;
+        IntPtr previous = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try
+        {
+            GetWindowRect(hwnd, out Rect window);
+            GetClientRect(hwnd, out Rect client);
+            var desktop = new Rectangle(GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79));
+            var bounds = Rectangle.FromLTRB(window.Left, window.Top, window.Right, window.Bottom);
+            bool hidden = !desktop.IntersectsWith(bounds);
+            bool exact = client.Right == output.CanvasWidth && client.Bottom == output.CanvasHeight;
+            GridCompositor? compositor = output.Compositor;
+            bool fitted = compositor is not null && compositor.Width == output.CanvasWidth && compositor.Height == output.CanvasHeight;
+            Console.WriteLine($"output window {bounds.Width}x{bounds.Height} at {bounds.X},{bounds.Y}, desktop {desktop}, client {client.Right}x{client.Bottom}, canvas {output.CanvasWidth}x{output.CanvasHeight}");
+            Console.WriteLine(hidden ? "output window is off every monitor" : "output window overlaps a monitor");
+            Console.WriteLine(exact && fitted ? "output window matches the canvas" : "output window does not match the canvas");
+            ok &= hidden && exact && fitted;
+        }
+        finally
+        {
+            SetThreadDpiAwarenessContext(previous);
+        }
+
+        int exStyle = (int)GetWindowLongPtr(hwnd, -20);
+        DwmGetWindowAttribute(hwnd, 14, out int cloaked, sizeof(int));
+        bool listable = IsWindowVisible(hwnd) && !IsIconic(hwnd) && cloaked == 0
+            && (exStyle & 0x80) == 0 && GetWindow(hwnd, 4) == IntPtr.Zero;
+        bool offTaskbar = (exStyle & 0x08000000) != 0 && (exStyle & 0x00040000) == 0;
+        Console.WriteLine(listable ? "output window passes the screen-share picker filters" : "output window would be missing from screen-share pickers");
+        Console.WriteLine(offTaskbar ? "output window stays off the taskbar" : "output window shows on the taskbar");
+        ok &= listable && offTaskbar;
+
+        ok &= CheckExternalCapture(hwnd, output.CanvasWidth, output.CanvasHeight);
+
+        GridCompositor? before = output.Compositor;
+        int sourceCount = before?.SourceStatuses().Count ?? 0;
+        output.RequestRebuild();
+        Pump(SettleMs * 2);
+        GridCompositor? after = output.Compositor;
+        bool rebuilt = after is not null && after != before && after.SourceStatuses().Count == sourceCount;
+        Console.WriteLine(rebuilt ? $"compositor rebuilt with {sourceCount} sources" : $"compositor rebuild failed: {output.LastError}");
+        ok &= rebuilt && CheckExternalCapture(hwnd, output.CanvasWidth, output.CanvasHeight);
+
+        SendMessage(hwnd, 0x0112, 0xF020, IntPtr.Zero);
+        Pump(200);
+        bool stillUp = !IsIconic(hwnd);
+        Console.WriteLine(stillUp ? "output window refuses to minimize" : "output window minimized");
+        ok &= stillUp;
+
+        output.Close();
+        bool closed = closedWith is null && !IsWindow(hwnd);
+        Console.WriteLine(closed ? "output window open/close ok" : $"output window close failed: {closedWith}");
+        return ok && closed;
+    }
+
+    private static bool CheckExternalCapture(IntPtr hwnd, int width, int height)
+    {
+        D3D11.D3D11CreateDevice(null!, DriverType.Hardware, DeviceCreationFlags.BgraSupport, null!,
+            out ID3D11Device? device, out ID3D11DeviceContext? context).CheckError();
+        using (device)
+        using (context)
+        {
+            var gate = new object();
+            using var capture = new WindowCapture(hwnd, OutputWindow.Title, device!, context!, gate,
+                Direct3D11Interop.CreateWinRtDevice(device!));
+            Pump(SettleMs);
+            int before = capture.FramesArrived;
+            Pump(MeasureMs);
+            double fps = (capture.FramesArrived - before) * 1000.0 / MeasureMs;
+            bool ok = fps >= MinimumFps && capture.Width == width && capture.Height == height;
+            Console.WriteLine($"{(ok ? "external capture ok" : "external capture failed")}: {fps:0.#} fps at {capture.Width}x{capture.Height}{(capture.LastError is null ? string.Empty : $", {capture.LastError}")}");
+            return ok;
+        }
     }
 
     // A single refusal is legitimate (a minimized window has nothing to paint), but a desktop where
@@ -162,16 +249,6 @@ internal static class Smoke
         return ok;
     }
 
-    private static bool CheckResize(GridCompositor compositor)
-    {
-        compositor.QueueResize(1280, 720);
-        RenderFrames(compositor, 2);
-
-        bool ok = compositor.Width == 1280 && compositor.Height == 720;
-        Console.WriteLine(ok ? "swap chain resize ok" : $"swap chain resize failed: {compositor.Width}x{compositor.Height}");
-        return ok;
-    }
-
     private static void RenderFrames(GridCompositor compositor, int count)
     {
         for (int i = 0; i < count; i++)
@@ -188,6 +265,16 @@ internal static class Smoke
         while (clock.ElapsedMilliseconds < milliseconds)
         {
             RenderFrames(compositor, 1);
+        }
+    }
+
+    private static void Pump(int milliseconds)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (clock.ElapsedMilliseconds < milliseconds)
+        {
+            Application.DoEvents();
+            Thread.Sleep(5);
         }
     }
 
@@ -288,4 +375,46 @@ internal static class Smoke
             _form.Dispose();
         }
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Rect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetClientRect(IntPtr hwnd, out Rect rect);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hwnd, int index);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsIconic(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hwnd, int message, nint wParam, IntPtr lParam);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
 }

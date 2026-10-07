@@ -4,7 +4,7 @@
 
 Share several application windows through Discord as one screenshare, and send their audio to viewers without hearing it yourself.
 
-Discord only lets you share one window at a time, and "share with sound" only carries the audio of that one window's process. MultiWindowShare works around both limits. It captures each window you pick with Windows.Graphics.Capture, tiles them onto a single window, and you share that one window in Discord. For audio it captures each source app's output with per-process WASAPI loopback, mixes it, and re-plays the mix from its own process, so Discord's per-process sound capture picks up the whole mix.
+Discord only lets you share one window at a time, and "share with sound" only carries the audio of that one window's process. MultiWindowShare works around both limits. It captures each window you pick with Windows.Graphics.Capture, tiles them onto a single window placed just off the edge of your desktop, and you share that one window in Discord. For audio it captures each source app's output with per-process WASAPI loopback, mixes it, and re-plays the mix from its own process, so Discord's per-process sound capture picks up the whole mix.
 
 ```mermaid
 flowchart LR
@@ -12,7 +12,7 @@ flowchart LR
 
     APP -->|Windows.Graphics.Capture| CAP["WindowCapture<br/>one per window"]
     CAP -->|D3D11 texture| GRID["GridCompositor<br/>tiles onto one swap chain"]
-    GRID --> FORM["CompositorForm<br/>the window you share"]
+    GRID --> FORM["OutputWindow<br/>off-screen, sized to the tiles"]
 
     APP -->|per-process WASAPI loopback| RING["RingBuffer"]
     RING --> MIX["Mixer<br/>gain-scaled sum, clamped"]
@@ -23,6 +23,14 @@ flowchart LR
     FORM --> DISCORD["Discord"]
     REPLAY --> DISCORD
 ```
+
+## The window Discord shares
+
+The output is an ordinary top-level window placed just past the right edge of your desktop. You can't see it, but window capture still can. It has no taskbar button and won't minimize, because Discord can't capture a minimized window. Discord's share picker lists it as "MultiWindowShare Output".
+
+Discord's injected capture copies each frame from the swap chain as it's presented. Windows Graphics Capture, Discord's other method, ignores position and only fails on minimized or cloaked windows. Discord builds its window list with Chromium's rules: visible, not minimized, not cloaked, not a tool window, and titled. Position isn't checked.
+
+The window's size follows what you share. The tiles are laid out for the stream resolution you pick and the window is cropped to them, with no black bars of its own. At 1080p, two 16:9 windows side by side make a 1920x540 output and one 4:3 window makes 1440x1080. Discord fits whatever it gets into its own 16:9 frame and shows the tiles at the size they were drawn. When a source window changes size, the output waits for the new size to hold for 300 ms before it resizes. Dragging a window edge resizes the output once, not on every frame.
 
 ## How the audio stays silent for you
 
@@ -43,11 +51,11 @@ Both steps are in the Sound control panel: `mmsys.cpl`, Playback tab, right-clic
 
 ## Status
 
-The video half works. Picking several windows tiles them into one shared surface, verified against live windows at their real resolutions. The picker shows a refreshing snapshot of each window, and the selection can change mid-share: toggling a window adds or drops its tile without restarting, closing a shared window frees its tile, and the layout re-packs around every size change. Device selection is in place. The audio half is next: per-process capture and mixing exist as tested pieces, and the routing that ties them to the chosen cable is not wired up yet.
+The video half works. Picking several windows tiles them into one shared surface, verified against live windows at their real resolutions. A source window animating at 60 fps shows up in the output at 60 fps. Earlier builds managed 5 to 8 fps: the render loop kept the GPU device locked through each vsync wait, and capture can't deliver a frame while it's locked. The picker shows a refreshing snapshot of each window, and the selection can change mid-share: toggling a window adds or drops its tile without restarting, closing a shared window frees its tile, and the layout re-packs around every size change. Device selection is in place. The audio half is next: per-process capture and mixing exist as tested pieces, and the routing that ties them to the chosen cable is not wired up yet.
 
 ## Layout
 
-- `src/MultiWindowShare` - the app. `Capture/` enumerates windows and drives Windows.Graphics.Capture and the D3D11 grid compositor, `UI/` holds the picker and the two forms, `Audio/` lists playback devices, `App/` covers settings and the `--smoke` check.
+- `src/MultiWindowShare` - the app. `Capture/` enumerates windows and drives Windows.Graphics.Capture and the D3D11 grid compositor, `UI/` holds the picker, the main form and the hidden output window, `Audio/` lists playback devices, `App/` covers settings and the `--smoke` check.
 - `src/MultiWindowShare.Core` - logic with no OS dependencies: the mixer, ring buffer, aspect-aware grid layout, cable detection. Unit-tested.
 - `spikes/P0EndpointSpike` - the audio measurement described above.
 - `tests/MultiWindowShare.Tests` - xUnit coverage of Core.
@@ -64,7 +72,7 @@ Three flags help when something looks wrong:
 
     MultiWindowShare.exe --list      # windows the picker will offer
     MultiWindowShare.exe --devices   # playback devices, cables marked
-    MultiWindowShare.exe --smoke     # capture a few windows off-screen and report frame sizes
+    MultiWindowShare.exe --smoke     # capture a few windows, then check frame rate, the hidden output window, and an outside capture of it
 
 ## Release build
 
@@ -76,7 +84,7 @@ Produces a compressed, self-contained, single-exe win-x64 zip under `release/`. 
 
 - Windows 11, or Windows 10 2004 and later without the borderless-capture option.
 - A virtual audio cable for the silent path, once audio is wired up.
-- In Discord, turn on "Use an experimental method to capture audio from applications" under Voice & Video -> Screen Share, then share the MultiWindowShare window (not a whole monitor) with sound enabled.
+- In Discord, turn on "Use an experimental method to capture audio from applications" under Voice & Video -> Screen Share, then share the window named "MultiWindowShare Output" (not a whole monitor) with sound enabled.
 - Keep source windows restored. Minimized windows have no surface to capture.
 
 Audio that only your viewers can hear is easy to misuse. Tell people when you are sending it.

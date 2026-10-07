@@ -9,24 +9,27 @@ internal sealed class MainForm : Form
 {
     private readonly WindowPicker _picker = new() { Dock = DockStyle.Fill };
     private readonly ComboBox _sink = new() { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList };
+    private readonly ComboBox _resolution = new() { Width = 150, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly Button _start = new() { Text = "Start", Width = 90 };
+    private readonly Label _status = new() { Dock = DockStyle.Fill, AutoEllipsis = true };
     private readonly AppSettings _settings = AppSettings.Load();
-    private CompositorForm? _output;
+    private OutputWindow? _output;
 
     public MainForm()
     {
         Text = "MultiWindowShare";
         Icon = AppIcon.Value;
-        ClientSize = new Size(560, 460);
+        ClientSize = new Size(560, 484);
         StartPosition = FormStartPosition.CenterScreen;
         RestoreGeometry();
 
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(10) };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(10) };
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
 
         layout.Controls.Add(new Label { Text = "Windows to share (toggle any time, even mid-share)", Dock = DockStyle.Fill }, 0, 0);
         layout.Controls.Add(_picker, 0, 1);
@@ -35,7 +38,10 @@ internal sealed class MainForm : Form
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft };
         buttons.Controls.Add(_start);
+        buttons.Controls.Add(_resolution);
+        buttons.Controls.Add(new Label { Text = "Stream resolution", AutoSize = true, Margin = new Padding(3, 8, 3, 0) });
         layout.Controls.Add(buttons, 0, 4);
+        layout.Controls.Add(_status, 0, 5);
 
         Controls.Add(layout);
 
@@ -44,6 +50,42 @@ internal sealed class MainForm : Form
         _picker.TargetUnchecked += hwnd => _output?.RemoveSource(hwnd);
 
         LoadAudioSinks();
+        LoadResolutions();
+    }
+
+    private void LoadResolutions()
+    {
+        (string Name, int Width, int Height)[] boxes =
+        [
+            ("720p", 1280, 720),
+            ("1080p", 1920, 1080),
+            ("1440p", 2560, 1440),
+            ("4K", 3840, 2160),
+        ];
+
+        foreach ((string name, int width, int height) in boxes)
+        {
+            _resolution.Items.Add(new StreamBox(name, width, height));
+        }
+
+        int saved = Array.FindIndex(boxes, b => b.Width == _settings.CanvasWidth && b.Height == _settings.CanvasHeight);
+        _resolution.SelectedIndex = saved >= 0 ? saved : Array.FindIndex(boxes, b => b.Name == "1080p");
+        if (_resolution.SelectedItem is StreamBox selected)
+        {
+            _settings.CanvasWidth = selected.Width;
+            _settings.CanvasHeight = selected.Height;
+        }
+
+        _resolution.SelectedIndexChanged += (_, _) =>
+        {
+            if (_resolution.SelectedItem is StreamBox box)
+            {
+                _settings.CanvasWidth = box.Width;
+                _settings.CanvasHeight = box.Height;
+                _settings.Save();
+                _output?.SetStreamBox(box.Width, box.Height);
+            }
+        };
     }
 
     private void LoadAudioSinks()
@@ -86,16 +128,44 @@ internal sealed class MainForm : Form
             _settings.Save();
         }
 
-        var output = new CompositorForm(targets, _settings.CanvasWidth, _settings.CanvasHeight);
+        var output = new OutputWindow(targets, _settings.CanvasWidth, _settings.CanvasHeight);
         output.SourceClosed += hwnd => _picker.SetChecked(hwnd, false);
-        output.FormClosed += (_, _) =>
+        output.CanvasResized += (width, height) => ShowSharing(width, height);
+        output.Closed += error =>
         {
             _output = null;
             _start.Text = "Start";
+            _status.Text = string.Empty;
+            if (error is not null)
+            {
+                MessageBox.Show(this, error, "MultiWindowShare", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         };
         _output = output;
         _start.Text = "Stop";
-        output.Show(this);
+
+        IReadOnlyList<string> failed;
+        try
+        {
+            failed = output.Open();
+        }
+        catch (Exception ex)
+        {
+            output.Close($"Could not start capture: {ex.Message}");
+            return;
+        }
+
+        ShowSharing(output.CanvasWidth, output.CanvasHeight);
+        if (failed.Count > 0)
+        {
+            MessageBox.Show(this, $"Could not capture:\n{string.Join('\n', failed)}", "MultiWindowShare",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private void ShowSharing(int width, int height)
+    {
+        _status.Text = $"Sharing {width}x{height} off-screen. In Discord, share the window \"{OutputWindow.Title}\".";
     }
 
     private void OnTargetChecked(CaptureTarget target)
@@ -133,6 +203,7 @@ internal sealed class MainForm : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        _output?.Close();
         Rectangle bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
         _settings.MainWindowX = bounds.X;
         _settings.MainWindowY = bounds.Y;
@@ -140,5 +211,10 @@ internal sealed class MainForm : Form
         _settings.MainWindowHeight = bounds.Height;
         _settings.Save();
         base.OnFormClosing(e);
+    }
+
+    private sealed record StreamBox(string Name, int Width, int Height)
+    {
+        public override string ToString() => $"{Name} ({Width}x{Height})";
     }
 }

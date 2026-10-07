@@ -13,7 +13,7 @@ internal readonly record struct SourceStatus(string Title, int Width, int Height
 
 // Draws every captured window into one swap chain as a grid. Each tile is a full-viewport triangle
 // sampling that window's texture, so scaling is free and no vertex buffer is needed. Sources can be
-// added and removed while rendering runs, and the swap chain follows the output window's size.
+// added and removed while rendering runs.
 internal sealed class GridCompositor : IDisposable
 {
     private const string Hlsl = """
@@ -41,6 +41,7 @@ internal sealed class GridCompositor : IDisposable
     // Present(1) ties the frame rate to the monitor refresh; it doubles as the frame limiter.
     private const uint PresentSyncInterval = 1;
     private const SwapChainFlags SwapFlags = SwapChainFlags.FrameLatencyWaitableObject;
+    private const long ResizeSettleMs = 300;
     private static readonly Color4 Background = new(0f, 0f, 0f, 1f);
 
     private readonly object _contextLock = new();
@@ -53,18 +54,23 @@ internal sealed class GridCompositor : IDisposable
     private readonly ID3D11PixelShader _pixelShader;
     private readonly ID3D11SamplerState _sampler;
     private readonly IntPtr _frameWaitable;
+    private readonly SettledSize _settled = new(ResizeSettleMs);
 
     private ID3D11RenderTargetView _renderTarget;
-    private long _pendingSize;
+    private long _pendingBox;
+    private int _boxWidth;
+    private int _boxHeight;
     private SourceSize[] _lastSizes = [];
-    private int _lastCanvasWidth;
-    private int _lastCanvasHeight;
+    private FittedLayout _fit;
     private IReadOnlyList<Tile> _tiles = [];
+    private bool _layoutStale = true;
 
-    public GridCompositor(IntPtr hwnd, int width, int height)
+    public GridCompositor(IntPtr hwnd, int boxWidth, int boxHeight)
     {
-        Width = width;
-        Height = height;
+        Width = Math.Max(boxWidth, 2);
+        Height = Math.Max(boxHeight, 2);
+        _boxWidth = Width;
+        _boxHeight = Height;
 
         D3D11.D3D11CreateDevice(
             null!,
@@ -86,8 +92,8 @@ internal sealed class GridCompositor : IDisposable
         using IDXGIFactory2 factory = DXGI.CreateDXGIFactory1<IDXGIFactory2>();
         var description = new SwapChainDescription1
         {
-            Width = (uint)width,
-            Height = (uint)height,
+            Width = (uint)Width,
+            Height = (uint)Height,
             Format = Format.B8G8R8A8_UNorm,
             BufferCount = SwapChainBufferCount,
             BufferUsage = Usage.RenderTargetOutput,
@@ -128,8 +134,12 @@ internal sealed class GridCompositor : IDisposable
 
     public int Height { get; private set; }
 
+    public bool IsDeviceLost => _device.DeviceRemovedReason.Failure;
+
     // Raised on a WinRT thread after a source whose window closed has been removed.
     public event Action<IntPtr>? SourceClosed;
+
+    public event Action<int, int>? CanvasResized;
 
     public void AddSource(IntPtr hwnd, string title)
     {
@@ -165,14 +175,14 @@ internal sealed class GridCompositor : IDisposable
 
     // Safe from any thread; the resize itself happens on the render thread so it can never race
     // Present. Rapid size changes coalesce to the newest one.
-    public void QueueResize(int width, int height)
+    public void SetStreamBox(int width, int height)
     {
         if (width <= 0 || height <= 0)
         {
             return;
         }
 
-        Interlocked.Exchange(ref _pendingSize, ((long)width << 32) | (uint)height);
+        Interlocked.Exchange(ref _pendingBox, ((long)width << 32) | (uint)height);
     }
 
     public void WaitForFrame(uint timeoutMs)
@@ -197,9 +207,10 @@ internal sealed class GridCompositor : IDisposable
 
     public void Render()
     {
+        bool resized;
         lock (_contextLock)
         {
-            ApplyPendingResize();
+            IReadOnlyList<Tile> tiles = UpdateLayout(out resized);
 
             _context.OMSetRenderTargets(_renderTarget);
             _context.ClearRenderTargetView(_renderTarget, Background);
@@ -208,7 +219,6 @@ internal sealed class GridCompositor : IDisposable
             _context.PSSetShader(_pixelShader);
             _context.PSSetSampler(0, _sampler);
 
-            IReadOnlyList<Tile> tiles = CurrentTiles();
             for (int i = 0; i < _sources.Count; i++)
             {
                 WindowCapture source = _sources[i];
@@ -225,38 +235,24 @@ internal sealed class GridCompositor : IDisposable
 
             _swapChain.Present(PresentSyncInterval, PresentFlags.None).CheckError();
         }
+
+        if (resized)
+        {
+            CanvasResized?.Invoke(Width, Height);
+        }
     }
 
-    private void ApplyPendingResize()
+    private IReadOnlyList<Tile> UpdateLayout(out bool resized)
     {
-        long pending = Interlocked.Exchange(ref _pendingSize, 0);
-        if (pending == 0)
+        long box = Interlocked.Exchange(ref _pendingBox, 0);
+        if (box != 0)
         {
-            return;
+            _boxWidth = (int)(box >> 32);
+            _boxHeight = (int)box;
+            _layoutStale = true;
         }
 
-        int width = (int)(pending >> 32);
-        int height = (int)pending;
-        if (width == Width && height == Height)
-        {
-            return;
-        }
-
-        // Flip-model ResizeBuffers refuses while any backbuffer reference is alive.
-        _context.UnsetRenderTargets();
-        _renderTarget.Dispose();
-        _swapChain.ResizeBuffers(0, (uint)width, (uint)height, Format.Unknown, SwapFlags).CheckError();
-        using ID3D11Texture2D backBuffer = _swapChain.GetBuffer<ID3D11Texture2D>(0);
-        _renderTarget = _device.CreateRenderTargetView(backBuffer);
-        Width = width;
-        Height = height;
-    }
-
-    // Layout is pure and deterministic, so it only needs recomputing when a source size or the
-    // canvas actually changed; steady state reuses the cached tiles.
-    private IReadOnlyList<Tile> CurrentTiles()
-    {
-        bool changed = _sources.Count != _lastSizes.Length || Width != _lastCanvasWidth || Height != _lastCanvasHeight;
+        bool changed = _layoutStale || _sources.Count != _lastSizes.Length;
         for (int i = 0; !changed && i < _sources.Count; i++)
         {
             changed = _lastSizes[i].Width != _sources[i].Width || _lastSizes[i].Height != _sources[i].Height;
@@ -270,13 +266,36 @@ internal sealed class GridCompositor : IDisposable
                 sizes[i] = new SourceSize(_sources[i].Width, _sources[i].Height);
             }
 
-            _tiles = GridLayout.Compute(sizes, Width, Height);
             _lastSizes = sizes;
-            _lastCanvasWidth = Width;
-            _lastCanvasHeight = Height;
+            _fit = GridLayout.Fit(sizes, _boxWidth, _boxHeight);
+            _layoutStale = false;
+        }
+
+        resized = _settled.Offer(_fit.Width, _fit.Height, Environment.TickCount64)
+            && (_settled.Width != Width || _settled.Height != Height);
+        if (resized)
+        {
+            ResizeSwapChain(_settled.Width, _settled.Height);
+        }
+
+        if (changed || resized)
+        {
+            _tiles = Width == _fit.Width && Height == _fit.Height ? _fit.Tiles : GridLayout.Compute(_lastSizes, Width, Height);
         }
 
         return _tiles;
+    }
+
+    private void ResizeSwapChain(int width, int height)
+    {
+        // Flip-model ResizeBuffers refuses while any backbuffer reference is alive.
+        _context.UnsetRenderTargets();
+        _renderTarget.Dispose();
+        _swapChain.ResizeBuffers(0, (uint)width, (uint)height, Format.Unknown, SwapFlags).CheckError();
+        using ID3D11Texture2D backBuffer = _swapChain.GetBuffer<ID3D11Texture2D>(0);
+        _renderTarget = _device.CreateRenderTargetView(backBuffer);
+        Width = width;
+        Height = height;
     }
 
     public void Dispose()
