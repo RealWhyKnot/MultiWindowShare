@@ -17,6 +17,12 @@ internal static class Program
     [STAThread]
     private static void Main(string[] args)
     {
+        if (args is ["--smoke-tone", string deviceId])
+        {
+            Smoke.PlayTone(deviceId);
+            return;
+        }
+
         // WinExe gets no console, so the diagnostic flags would print nowhere without this.
         if ((args.Contains("--list") || args.Contains("--devices") || args.Contains("--smoke"))
             && !Console.IsOutputRedirected)

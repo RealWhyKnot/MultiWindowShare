@@ -13,7 +13,10 @@ internal sealed class MainForm : Form
     private readonly Button _start = new() { Text = "Start", Width = 90 };
     private readonly Label _status = new() { Dock = DockStyle.Fill, AutoEllipsis = true };
     private readonly AppSettings _settings = AppSettings.Load();
+    private readonly HashSet<IntPtr> _audioWarned = [];
     private OutputWindow? _output;
+    private AudioShare? _audio;
+    private string _audioStatus = string.Empty;
 
     public MainForm()
     {
@@ -47,7 +50,11 @@ internal sealed class MainForm : Form
 
         _start.Click += (_, _) => ToggleShare();
         _picker.TargetChecked += OnTargetChecked;
-        _picker.TargetUnchecked += hwnd => _output?.RemoveSource(hwnd);
+        _picker.TargetUnchecked += hwnd =>
+        {
+            _output?.RemoveSource(hwnd);
+            SyncAudio();
+        };
 
         LoadAudioSinks();
         LoadResolutions();
@@ -105,6 +112,21 @@ internal sealed class MainForm : Form
         {
             _sink.SelectedIndex = selected;
         }
+
+        _sink.SelectedIndexChanged += (_, _) =>
+        {
+            if (_sink.SelectedItem is AudioEndpoint endpoint)
+            {
+                _settings.SinkDeviceId = endpoint.Id;
+                _settings.Save();
+            }
+
+            if (_output is not null)
+            {
+                StopAudio();
+                StartAudio();
+            }
+        };
     }
 
     private void ToggleShare()
@@ -129,11 +151,16 @@ internal sealed class MainForm : Form
         }
 
         var output = new OutputWindow(targets, _settings.CanvasWidth, _settings.CanvasHeight);
-        output.SourceClosed += hwnd => _picker.SetChecked(hwnd, false);
-        output.CanvasResized += (width, height) => ShowSharing(width, height);
+        output.SourceClosed += hwnd =>
+        {
+            _picker.SetChecked(hwnd, false);
+            SyncAudio();
+        };
+        output.CanvasResized += (_, _) => ShowSharing();
         output.Closed += error =>
         {
             _output = null;
+            StopAudio();
             _start.Text = "Start";
             _status.Text = string.Empty;
             if (error is not null)
@@ -155,7 +182,7 @@ internal sealed class MainForm : Form
             return;
         }
 
-        ShowSharing(output.CanvasWidth, output.CanvasHeight);
+        StartAudio();
         if (failed.Count > 0)
         {
             MessageBox.Show(this, $"Could not capture:\n{string.Join('\n', failed)}", "MultiWindowShare",
@@ -163,9 +190,76 @@ internal sealed class MainForm : Form
         }
     }
 
-    private void ShowSharing(int width, int height)
+    private void ShowSharing()
     {
-        _status.Text = $"Sharing {width}x{height} off-screen. In Discord, share the window \"{OutputWindow.Title}\".";
+        if (_output is not null)
+        {
+            _status.Text = $"Sharing {_output.CanvasWidth}x{_output.CanvasHeight} off-screen, {_audioStatus}. In Discord, share the window \"{OutputWindow.Title}\" with sound on.";
+        }
+    }
+
+    private void StartAudio()
+    {
+        _audioWarned.Clear();
+        if (_sink.SelectedItem is not AudioEndpoint endpoint)
+        {
+            _audioStatus = "no sound: no playback device to send it to";
+            ShowSharing();
+            return;
+        }
+
+        try
+        {
+            var audio = new AudioShare(endpoint.Id);
+            audio.Stopped += reason => OnAudioStopped(audio, reason);
+            _audio = audio;
+        }
+        catch (Exception ex)
+        {
+            _audioStatus = $"no sound: {ex.Message}";
+            ShowSharing();
+            return;
+        }
+
+        SyncAudio();
+    }
+
+    private void SyncAudio()
+    {
+        if (_audio is null)
+        {
+            return;
+        }
+
+        IReadOnlyDictionary<IntPtr, string> problems = _audio.Follow(_picker.CheckedTargets);
+        string[] fresh = [.. problems.Where(p => _audioWarned.Add(p.Key)).Select(p => p.Value)];
+        _audioWarned.IntersectWith(problems.Keys);
+        int count = _audio.SourceCount;
+        _audioStatus = $"sound from {count} app{(count == 1 ? string.Empty : "s")} into {_audio.DeviceName}";
+        ShowSharing();
+        if (fresh.Length > 0)
+        {
+            MessageBox.Show(this, $"No sound from:\n{string.Join('\n', fresh)}", "MultiWindowShare",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private void StopAudio()
+    {
+        _audio?.Dispose();
+        _audio = null;
+    }
+
+    private void OnAudioStopped(AudioShare audio, string reason)
+    {
+        if (audio != _audio)
+        {
+            return;
+        }
+
+        StopAudio();
+        _audioStatus = $"sound stopped: {reason}";
+        ShowSharing();
     }
 
     private void OnTargetChecked(CaptureTarget target)
@@ -183,7 +277,10 @@ internal sealed class MainForm : Form
         {
             _picker.SetChecked(target.Handle, false);
             MessageBox.Show(this, $"Could not capture {target.Title}: {ex.Message}", "MultiWindowShare");
+            return;
         }
+
+        SyncAudio();
     }
 
     private void RestoreGeometry()

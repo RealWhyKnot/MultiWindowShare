@@ -1,8 +1,13 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using MultiWindowShare.Audio;
 using MultiWindowShare.Capture;
 using MultiWindowShare.Core;
 using MultiWindowShare.UI;
+using NAudio.CoreAudioApi;
+using NAudio.Wave;
+using NAudio.Wave.SampleProviders;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
@@ -19,6 +24,9 @@ internal static class Smoke
     private const double MinimumFps = 30;
     private const int MeasureMs = 2000;
     private const int SettleMs = 700;
+    private const float ToneGain = 0.25f;
+    private const int ToneLifetimeMs = 30000;
+    private const int ToneStartTimeoutMs = 10000;
 
     public static int Run(int sourceCount, int frames)
     {
@@ -71,7 +79,81 @@ internal static class Smoke
         using var animated = new AnimatedWindow();
         ok &= CheckSourceFrameRate(animated);
         ok &= CheckHiddenOutput([.. targets, new CaptureTarget(animated.Handle, animated.Title)]);
+        ok &= CheckAudio(new CaptureTarget(animated.Handle, animated.Title));
         return ok ? 0 : 1;
+    }
+
+    public static void PlayTone(string deviceId)
+    {
+        using var enumerator = new MMDeviceEnumerator();
+        using MMDevice device = enumerator.GetDevice(deviceId);
+        using var output = new WasapiOut(device, AudioClientShareMode.Shared, true, 50);
+        output.Init(new SignalGenerator(ProcessLoopbackCapture.SampleRate, ProcessLoopbackCapture.Channels)
+        {
+            Type = SignalGeneratorType.Sin,
+            Frequency = 440,
+            Gain = ToneGain,
+        });
+        output.Play();
+        Thread.Sleep(ToneLifetimeMs);
+    }
+
+    private static bool CheckAudio(CaptureTarget ownWindow)
+    {
+        string? saved = AppSettings.Load().SinkDeviceId;
+        AudioEndpoint? sink = AudioEndpoints.Render().FirstOrDefault(e => e.Id == saved);
+        if (sink is null)
+        {
+            Console.WriteLine("audio skipped: no audio sink saved in settings, and the test tone must not reach speakers");
+            return true;
+        }
+
+        using Process tone = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, ["--smoke-tone", sink.Id]) { UseShellExecute = false })!;
+        try
+        {
+            Dictionary<int, ProcessEntry> processes = AudioShare.Snapshot();
+            bool tree = processes.TryGetValue(tone.Id, out ProcessEntry child) && child.ParentId == Environment.ProcessId
+                && ProcessTree.IsAncestor(processes, Environment.ProcessId, tone.Id)
+                && !ProcessTree.IsAncestor(processes, tone.Id, Environment.ProcessId);
+            Console.WriteLine(tree ? "process tree ok: the tone process is a child of this one" : "process tree failed: the snapshot lost the tone process's parent");
+
+            using var audio = new AudioShare(sink.Id);
+            IReadOnlyDictionary<IntPtr, string> refused = audio.Follow([ownWindow]);
+            bool guarded = refused.ContainsKey(ownWindow.Handle) && audio.SourceCount == 0;
+            Console.WriteLine(guarded ? "echo guard ok: refused sound from this process's own window" : "echo guard failed: captured this process's own sound");
+
+            IReadOnlyDictionary<int, string> failures = audio.Capture([tone.Id]);
+            foreach (string failure in failures.Values)
+            {
+                Console.WriteLine($"  {failure}");
+            }
+
+            var clock = Stopwatch.StartNew();
+            while (clock.ElapsedMilliseconds < ToneStartTimeoutMs && audio.TakePeak() < ToneGain / 2)
+            {
+                Pump(100);
+            }
+
+            Pump(SettleMs);
+            audio.TakePeak();
+            Pump(MeasureMs);
+            float peak = audio.TakePeak();
+            bool mixed = failures.Count == 0 && Math.Abs(peak - ToneGain) < 0.02f;
+            Console.WriteLine($"{(mixed ? "audio mix ok" : "audio mix failed")}: peak {peak:0.000} from a {ToneGain:0.00} tone in another process, played into {audio.DeviceName}");
+
+            audio.Capture([]);
+            Pump(200);
+            audio.TakePeak();
+            Pump(SettleMs);
+            float after = audio.TakePeak();
+            bool released = after < 0.001f;
+            Console.WriteLine(released ? "audio source removal ok" : $"audio source removal failed: peak {after:0.000}");
+            return tree && guarded && mixed && released;
+        }
+        finally
+        {
+            tone.Kill();
+        }
     }
 
     private static bool CheckAddRemove(GridCompositor compositor, List<CaptureTarget> spares, int baseline)

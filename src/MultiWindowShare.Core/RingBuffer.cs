@@ -51,4 +51,11 @@ public sealed class RingBuffer
         _count -= n;
         return n;
     }
+
+    public void Discard(int count)
+    {
+        int n = Math.Clamp(count, 0, _count);
+        _read = (_read + n) % _buf.Length;
+        _count -= n;
+    }
 }

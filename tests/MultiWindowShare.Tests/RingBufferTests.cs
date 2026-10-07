@@ -47,4 +47,20 @@ public class RingBufferTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new RingBuffer(0));
     }
+
+    [Fact]
+    public void DiscardDropsTheOldestAndClampsToWhatItHas()
+    {
+        var ring = new RingBuffer(8);
+        ring.Write([1f, 2f, 3f, 4f]);
+        ring.Discard(3);
+        Assert.Equal(1, ring.Count);
+
+        var dest = new float[1];
+        ring.Read(dest);
+        Assert.Equal([4f], dest);
+
+        ring.Discard(5);
+        Assert.Equal(0, ring.Count);
+    }
 }

@@ -4,7 +4,7 @@
 
 Share several application windows through Discord as one screenshare, and send their audio to viewers without hearing it yourself.
 
-Discord only lets you share one window at a time, and "share with sound" only carries the audio of that one window's process. MultiWindowShare works around both limits. It captures each window you pick with Windows.Graphics.Capture, tiles them onto a single window placed just off the edge of your desktop, and you share that one window in Discord. For audio it captures each source app's output with per-process WASAPI loopback, mixes it, and re-plays the mix from its own process, so Discord's per-process sound capture picks up the whole mix.
+Discord only lets you share one window at a time, and "share with sound" only carries the audio of that one window's process. MultiWindowShare works around both limits. It captures each window you pick with Windows.Graphics.Capture, tiles them onto a single window placed just off the edge of your desktop, and you share that one window in Discord. For audio it captures each source app's output with per-process WASAPI loopback, mixes it, and plays the mix from its own process into the audio sink you pick. Discord's "share with sound" captures the output window's process, so it picks up the whole mix.
 
 ```mermaid
 flowchart LR
@@ -14,11 +14,12 @@ flowchart LR
     CAP -->|D3D11 texture| GRID["GridCompositor<br/>tiles onto one swap chain"]
     GRID --> FORM["OutputWindow<br/>off-screen, sized to the tiles"]
 
-    APP -->|per-process WASAPI loopback| RING["RingBuffer"]
+    APP -->|per-process WASAPI loopback| RING["AudioMix<br/>a jitter buffer per app"]
     RING --> MIX["Mixer<br/>gain-scaled sum, clamped"]
     MIX --> REPLAY["Replayed from this process"]
 
-    APP -.->|renders at full volume to| SINK["Virtual cable<br/>nothing behind it, so you hear nothing"]
+    REPLAY --> SINK["Virtual cable<br/>nothing behind it, so you hear nothing"]
+    APP -.->|optional: its output set to| SINK
 
     FORM --> DISCORD["Discord"]
     REPLAY --> DISCORD
@@ -38,6 +39,15 @@ The obvious approach, muting each source app so you don't hear it, does not work
 
 What does work is volume, not muting. A source keeps rendering at full volume, but to a playback device with no speakers behind it, so there is nothing to hear locally while the capture still gets a full-strength signal. Windows ships no such device, so this needs a virtual cable: VB-CABLE, Voicemeeter, or any equivalent. The app lists your playback devices and marks the ones that look like cables, and you choose which to use.
 
+MultiWindowShare always plays its mix into that sink. Per-process capture doesn't care which device a process plays to: an outside capture of MultiWindowShare reads the mix at the source's full level (0.177 RMS for a 0.25 test tone) while the mix goes into a cable nobody listens to. Pick a real speaker as the sink and you hear every shared app twice.
+
+The source apps are left alone. They keep playing wherever they played before, so by default you hear them once, as usual, and your viewers hear the mix. To keep a source quiet on your side too, set its output to the same cable: Settings, System, Sound, Volume mixer, expand the app, Output device. Windows remembers that per app, so set it back when you're done.
+
+Sound follows processes, not windows. Two windows of one app send its sound once, and a browser window sends the sound of every tab in that browser. Two kinds of window send no sound, and the app says so when you pick them:
+
+- Discord's own windows. Their sound is the call, and sending it back into the call would echo.
+- An app that started MultiWindowShare, such as File Explorer when you launch it with a double-click. Windows counts MultiWindowShare as part of that app's process tree, so capturing the app would feed the mix back into itself.
+
 ## Setting up the sink
 
 A virtual cable has two halves: a playback endpoint that apps render into, and a recording endpoint that plays it back out. You only want the first one.
@@ -51,12 +61,12 @@ Both steps are in the Sound control panel: `mmsys.cpl`, Playback tab, right-clic
 
 ## Status
 
-The video half works. Picking several windows tiles them into one shared surface, verified against live windows at their real resolutions. A source window animating at 60 fps shows up in the output at 60 fps. Earlier builds managed 5 to 8 fps: the render loop kept the GPU device locked through each vsync wait, and capture can't deliver a frame while it's locked. The picker shows a refreshing snapshot of each window, and the selection can change mid-share: toggling a window adds or drops its tile without restarting, closing a shared window frees its tile, and the layout re-packs around every size change. Device selection is in place. The audio half is next: per-process capture and mixing exist as tested pieces, and the routing that ties them to the chosen cable is not wired up yet.
+The video half works. Picking several windows tiles them into one shared surface, verified against live windows at their real resolutions. A source window animating at 60 fps shows up in the output at 60 fps. Earlier builds managed 5 to 8 fps: the render loop kept the GPU device locked through each vsync wait, and capture can't deliver a frame while it's locked. The picker shows a refreshing snapshot of each window, and the selection can change mid-share: toggling a window adds or drops its tile without restarting, closing a shared window frees its tile, and the layout re-packs around every size change. Audio follows the same selection. Each shared app's sound is captured, mixed and played into the chosen sink, and ticking or unticking a window adds or drops its app's sound mid-share. The buffers add about 80 ms of delay: 40 ms per app to absorb capture jitter and 40 ms on output.
 
 ## Layout
 
-- `src/MultiWindowShare` - the app. `Capture/` enumerates windows and drives Windows.Graphics.Capture and the D3D11 grid compositor, `UI/` holds the picker, the main form and the hidden output window, `Audio/` lists playback devices, `App/` covers settings and the `--smoke` check.
-- `src/MultiWindowShare.Core` - logic with no OS dependencies: the mixer, ring buffer, aspect-aware grid layout, cable detection. Unit-tested.
+- `src/MultiWindowShare` - the app. `Capture/` enumerates windows and drives Windows.Graphics.Capture and the D3D11 grid compositor, `UI/` holds the picker, the main form and the hidden output window, `Audio/` lists playback devices and runs the per-process capture and replay, `App/` covers settings and the `--smoke` check.
+- `src/MultiWindowShare.Core` - logic with no OS dependencies: the mixer, jitter buffer, ring buffer, process-tree echo check, aspect-aware grid layout, cable detection. Unit-tested.
 - `spikes/P0EndpointSpike` - the audio measurement described above.
 - `tests/MultiWindowShare.Tests` - xUnit coverage of Core.
 
@@ -72,7 +82,7 @@ Three flags help when something looks wrong:
 
     MultiWindowShare.exe --list      # windows the picker will offer
     MultiWindowShare.exe --devices   # playback devices, cables marked
-    MultiWindowShare.exe --smoke     # capture a few windows, then check frame rate, the hidden output window, and an outside capture of it
+    MultiWindowShare.exe --smoke     # capture a few windows, then check frame rate, the hidden output window, an outside capture of it, and a test tone through the saved audio sink
 
 ## Release build
 
@@ -83,7 +93,7 @@ Produces a compressed, self-contained, single-exe win-x64 zip under `release/`. 
 ## Requirements
 
 - Windows 11, or Windows 10 2004 and later without the borderless-capture option.
-- A virtual audio cable for the silent path, once audio is wired up.
+- A virtual audio cable to play the mix into, so you don't hear the shared apps twice.
 - In Discord, turn on "Use an experimental method to capture audio from applications" under Voice & Video -> Screen Share, then share the window named "MultiWindowShare Output" (not a whole monitor) with sound enabled.
 - Keep source windows restored. Minimized windows have no surface to capture.
 
