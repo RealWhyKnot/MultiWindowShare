@@ -80,6 +80,8 @@ To uninstall, use Windows Settings, Apps. The uninstaller offers to delete your 
 
 The zip on the same page is the portable build: extract it anywhere and run `MultiWindowShare.exe`.
 
+Each time it starts, MultiWindowShare checks the releases page for a newer version and asks before updating. It won't ask while you're sharing. An installed copy updates by running the new setup, and a zip copy swaps in the new exe. Both reopen once the update is in. To stop the check, set `"UpdateCheck": false` in `%LocalAppData%\MultiWindowShare\settings.json`.
+
 ## Build and test
 
     ./build.ps1

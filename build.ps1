@@ -57,7 +57,7 @@ Write-Host "Build version: $Version"
 dotnet restore MultiWindowShare.slnx
 if ($LASTEXITCODE -ne 0) { throw "dotnet restore failed" }
 
-dotnet build MultiWindowShare.slnx --configuration $Configuration --no-restore -p:Version=$numericVersion
+dotnet build MultiWindowShare.slnx --configuration $Configuration --no-restore -p:Version=$numericVersion -p:InformationalVersion=$Version
 if ($LASTEXITCODE -ne 0) { throw "dotnet build failed" }
 
 dotnet test MultiWindowShare.slnx --configuration $Configuration --no-build
@@ -85,7 +85,8 @@ dotnet publish src\MultiWindowShare\MultiWindowShare.csproj `
     -p:PublishReadyToRun=false `
     -p:DebugType=None `
     -p:DebugSymbols=false `
-    -p:Version=$numericVersion
+    -p:Version=$numericVersion `
+    -p:InformationalVersion=$Version
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
 
 $publishedFiles = @(Get-ChildItem -LiteralPath $appDir -File)

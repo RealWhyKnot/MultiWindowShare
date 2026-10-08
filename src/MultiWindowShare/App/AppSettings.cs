@@ -19,6 +19,10 @@ public sealed class AppSettings
 
     public int MainWindowHeight { get; set; }
 
+    public bool UpdateCheck { get; set; } = true;
+
+    public string? SkippedUpdate { get; set; }
+
     private static string Path => System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "MultiWindowShare",

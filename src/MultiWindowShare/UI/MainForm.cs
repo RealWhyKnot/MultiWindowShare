@@ -2,6 +2,7 @@ using System.Windows.Forms;
 using MultiWindowShare.App;
 using MultiWindowShare.Audio;
 using MultiWindowShare.Capture;
+using MultiWindowShare.Core;
 
 namespace MultiWindowShare.UI;
 
@@ -21,6 +22,8 @@ internal sealed class MainForm : Form
     private AudioShare? _audio;
     private string _audioStatus = string.Empty;
     private bool _loadingSinks;
+    private GithubRelease? _pendingUpdate;
+    private bool _closing;
 
     public MainForm()
     {
@@ -188,6 +191,8 @@ internal sealed class MainForm : Form
             {
                 MessageBox.Show(this, error, "MultiWindowShare", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+
+            OfferUpdate();
         };
         _output = output;
         _start.Text = "Stop";
@@ -352,8 +357,61 @@ internal sealed class MainForm : Form
         }
     }
 
+    protected override async void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        try
+        {
+            await Updater.CleanUpAsync();
+            if (!_settings.UpdateCheck)
+            {
+                return;
+            }
+
+            _pendingUpdate = await Updater.FindAsync(_settings.SkippedUpdate);
+        }
+        catch (Exception)
+        {
+            return;
+        }
+
+        OfferUpdate();
+    }
+
+    private void OfferUpdate()
+    {
+        if (_pendingUpdate is not { } release || _output is not null || _closing || IsDisposed)
+        {
+            return;
+        }
+
+        _pendingUpdate = null;
+        switch (UpdateDialog.Show(this, release, out string? downloaded))
+        {
+            case UpdateAnswer.Skip:
+                _settings.SkippedUpdate = release.TagName;
+                _settings.Save();
+                break;
+            case UpdateAnswer.Downloaded:
+                try
+                {
+                    Updater.Apply(downloaded!);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show(this, $"Could not install the update: {ex.Message}", "MultiWindowShare",
+                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                Close();
+                break;
+        }
+    }
+
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
+        _closing = true;
         _output?.Close();
         _audioCheck.Stop();
         Rectangle bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
