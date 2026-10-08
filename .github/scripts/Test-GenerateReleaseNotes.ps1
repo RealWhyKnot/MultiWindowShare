@@ -29,12 +29,13 @@ try {
     $notes = & (Join-Path $PSScriptRoot 'Generate-ReleaseNotes.ps1') `
         -Tag 'v2026.8.18.0' `
         -Repo 'RealWhyKnot/MultiWindowShare' `
+        -SetupName 'MultiWindowShare-Setup-2026.8.18.0.exe' `
         -ZipName 'MultiWindowShare-v2026.8.18.0-win-x64.zip' `
         -IntegrityName 'MultiWindowShare-v2026.8.18.0.integrity.tsv' `
         -RepoRoot $root
 
     $text = $notes -join "`n"
-    foreach ($needle in @('Route the mix to the chosen sink', 'MultiWindowShare-v2026.8.18.0-win-x64.zip', 'RealWhyKnot/MultiWindowShare', '## Install')) {
+    foreach ($needle in @('Route the mix to the chosen sink', 'MultiWindowShare-v2026.8.18.0-win-x64.zip', 'MultiWindowShare-Setup-2026.8.18.0.exe', 'Get-FileHash -Algorithm SHA256 .\MultiWindowShare-Setup-2026.8.18.0.exe', 'RealWhyKnot/MultiWindowShare', '## Install')) {
         if ($text -notmatch [regex]::Escape($needle)) {
             throw "Release notes missing expected content: $needle"
         }
@@ -61,6 +62,7 @@ try {
     $followUp = & (Join-Path $PSScriptRoot 'Generate-ReleaseNotes.ps1') `
         -Tag 'v2026.8.19.0' `
         -Repo 'RealWhyKnot/MultiWindowShare' `
+        -SetupName 'MultiWindowShare-Setup-2026.8.19.0.exe' `
         -ZipName 'MultiWindowShare-v2026.8.19.0-win-x64.zip' `
         -IntegrityName 'MultiWindowShare-v2026.8.19.0.integrity.tsv' `
         -RepoRoot $root
@@ -77,6 +79,7 @@ try {
     $untagged = & (Join-Path $PSScriptRoot 'Generate-ReleaseNotes.ps1') `
         -Tag 'v2026.8.20.0' `
         -Repo 'RealWhyKnot/MultiWindowShare' `
+        -SetupName 'MultiWindowShare-Setup-2026.8.20.0.exe' `
         -ZipName 'MultiWindowShare-v2026.8.20.0-win-x64.zip' `
         -IntegrityName 'MultiWindowShare-v2026.8.20.0.integrity.tsv' `
         -RepoRoot $root `

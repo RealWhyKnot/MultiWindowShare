@@ -72,6 +72,14 @@ Audio follows the same selection. Each shared app's sound is captured, mixed and
 - `spikes/P0EndpointSpike` - the audio measurement described above.
 - `tests/MultiWindowShare.Tests` - xUnit coverage of Core.
 
+## Install
+
+Download `MultiWindowShare-Setup-<version>.exe` from the [releases page](https://github.com/RealWhyKnot/MultiWindowShare/releases) and run it. It installs for your Windows user only (no admin prompt) into `%LocalAppData%\Programs\MultiWindowShare`, adds a Start menu entry, and can start the app when it finishes. Run a newer setup the same way to update.
+
+To uninstall, use Windows Settings, Apps. The uninstaller offers to delete your settings in `%LocalAppData%\MultiWindowShare` too, and keeps them if you say no.
+
+The zip on the same page is the portable build: extract it anywhere and run `MultiWindowShare.exe`.
+
 ## Build and test
 
     ./build.ps1
@@ -90,7 +98,7 @@ Three flags help when something looks wrong:
 
     ./build.ps1 -Release
 
-Produces a compressed, self-contained, single-exe win-x64 zip under `release/`. `./scripts/release.ps1` builds the same zip, tags the commit and publishes it as a GitHub release (`-DryRun` stops before any commit, tag, push or publish); see [.github/RELEASE_WORKFLOW.md](.github/RELEASE_WORKFLOW.md).
+Produces a compressed, self-contained, single-exe win-x64 zip and a per-user setup under `release/`. The setup is built from `installer/installer.nsi` and needs NSIS 3 (`makensis` in `C:\Program Files (x86)\NSIS` or on `PATH`). `./scripts/release.ps1` builds both, runs `.github/scripts/Test-Installer.ps1` against the setup, tags the commit and publishes it as a GitHub release (`-DryRun` stops before any commit, tag, push or publish); see [.github/RELEASE_WORKFLOW.md](.github/RELEASE_WORKFLOW.md).
 
 ## Requirements
 

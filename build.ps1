@@ -102,7 +102,21 @@ Copy-Item -LiteralPath $licensePath -Destination $appDir -Force
 $zipPath = Join-Path $releaseDir "MultiWindowShare-v$Version-win-x64.zip"
 Compress-Archive -Path (Join-Path $appDir "*") -DestinationPath $zipPath -CompressionLevel Optimal
 $zipHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zipPath).Hash.ToLowerInvariant()
+
+$makeNsis = Join-Path ${env:ProgramFiles(x86)} "NSIS\makensis.exe"
+if (-not (Test-Path -LiteralPath $makeNsis)) {
+    $onPath = Get-Command makensis -ErrorAction SilentlyContinue
+    if (-not $onPath) { throw "makensis not found at $makeNsis or on PATH (install NSIS 3 from https://nsis.sourceforge.io)" }
+    $makeNsis = $onPath.Source
+}
+$setupPath = Join-Path $releaseDir "MultiWindowShare-Setup-$Version.exe"
+& $makeNsis /V2 /WX "/DVERSION=$Version" "/DVIVERSION=$numericVersion" "/DPAYLOAD=$appDir" "/DOUTFILE=$setupPath" (Join-Path $PSScriptRoot "installer\installer.nsi")
+if ($LASTEXITCODE -ne 0) { throw "makensis failed ($LASTEXITCODE)" }
+$setupHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $setupPath).Hash.ToLowerInvariant()
+
 $exeSizeMb = [Math]::Round($publishedFiles[0].Length / 1MB, 2)
-Write-Host "Release exe: $($publishedFiles[0].FullName) ($exeSizeMb MB)"
-Write-Host "Release zip: $zipPath"
-Write-Host "SHA256:      $zipHash"
+Write-Host "Release exe:   $($publishedFiles[0].FullName) ($exeSizeMb MB)"
+Write-Host "Release zip:   $zipPath"
+Write-Host "SHA256:        $zipHash"
+Write-Host "Release setup: $setupPath"
+Write-Host "SHA256:        $setupHash"

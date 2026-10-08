@@ -11,6 +11,9 @@ param(
     [string] $Repo,
 
     [Parameter(Mandatory=$true)]
+    [string] $SetupName,
+
+    [Parameter(Mandatory=$true)]
     [string] $ZipName,
 
     [Parameter(Mandatory=$true)]
@@ -68,9 +71,10 @@ $lines.Add($changeText) | Out-Null
 $lines.Add('') | Out-Null
 $lines.Add('## Install') | Out-Null
 $lines.Add('') | Out-Null
-$lines.Add("1. Download ``$ZipName`` below and unblock it (right-click the zip, Properties, Unblock).") | Out-Null
-$lines.Add('2. Extract anywhere and run `MultiWindowShare.exe`. Nothing is installed and nothing is written outside `%LocalAppData%\MultiWindowShare`.') | Out-Null
-$lines.Add('3. In Discord, turn on "Use an experimental method to capture audio from applications" under Voice & Video, Screen Share.') | Out-Null
+$lines.Add("1. Download ``$SetupName`` below and run it. It installs for your Windows user only, with no admin prompt, into ``%LocalAppData%\Programs\MultiWindowShare`` and adds MultiWindowShare to the Start menu. Run it again to update. Uninstall from Windows Settings, Apps.") | Out-Null
+$lines.Add('2. In Discord, turn on "Use an experimental method to capture audio from applications" under Voice & Video, Screen Share.') | Out-Null
+$lines.Add('') | Out-Null
+$lines.Add("To run it without installing, download ``$ZipName`` instead, unblock it (right-click the zip, Properties, Unblock), extract anywhere and run ``MultiWindowShare.exe``. Either way, settings live in ``%LocalAppData%\MultiWindowShare``.") | Out-Null
 $lines.Add('') | Out-Null
 $lines.Add('Windows 11, or Windows 10 2004 and later. The build is self-contained; no .NET runtime install is needed.') | Out-Null
 $lines.Add('') | Out-Null
@@ -79,7 +83,7 @@ $lines.Add('') | Out-Null
 $lines.Add("``$IntegrityName`` lists the SHA256 and byte size of every asset. Check yours with:") | Out-Null
 $lines.Add('') | Out-Null
 $lines.Add('```powershell') | Out-Null
-$lines.Add("Get-FileHash -Algorithm SHA256 .\$ZipName") | Out-Null
+$lines.Add("Get-FileHash -Algorithm SHA256 .\$SetupName") | Out-Null
 $lines.Add('```') | Out-Null
 $lines.Add('') | Out-Null
 $lines.Add('## Links') | Out-Null

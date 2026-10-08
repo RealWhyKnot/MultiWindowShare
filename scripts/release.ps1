@@ -3,6 +3,7 @@ param(
     [string] $Tag = '',
     [switch] $Prerelease,
     [switch] $DryRun,
+    [switch] $SkipInstallerTest,
     [string] $WorkflowsRoot = ''
 )
 
@@ -219,13 +220,25 @@ try {
     Write-Section "build release assets for $version"
     Invoke-ChildScript -Path (Join-Path $repoRoot 'build.ps1') -Arguments @('-Version', $version, '-Release')
 
-    Write-Section 'write the integrity manifest'
     $zip = @(Get-ChildItem -LiteralPath $releaseDir -File -Filter '*.zip') | Select-Object -First 1
     if (-not $zip) { throw 'Expected a zip release asset under release/.' }
+    $setup = Get-Item -LiteralPath (Join-Path $releaseDir "MultiWindowShare-Setup-$version.exe")
+
+    if ($SkipInstallerTest) {
+        Write-Section 'installer test SKIPPED (-SkipInstallerTest); the setup ships untested'
+    } else {
+        Write-Section 'test the installer'
+        Invoke-ChildScript -Path (Join-Path $scriptDir 'Test-Installer.ps1') -Arguments @('-Setup', $setup.FullName, '-Version', $version)
+    }
+
+    Write-Section 'write the integrity manifest'
     $integrityName = "MultiWindowShare-$Tag.integrity.tsv"
     $integrityPath = Join-Path $releaseDir $integrityName
-    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip.FullName).Hash.ToLowerInvariant()
-    $integrityLines = @("name`tsha256`tbytes", "$($zip.Name)`t$hash`t$($zip.Length)")
+    $integrityLines = @("name`tsha256`tbytes")
+    foreach ($asset in @($setup, $zip)) {
+        $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $asset.FullName).Hash.ToLowerInvariant()
+        $integrityLines += "$($asset.Name)`t$hash`t$($asset.Length)"
+    }
     Write-Utf8NoBom -Path $integrityPath -Content (($integrityLines -join "`r`n") + "`r`n")
 
     Write-Section 'write the release notes'
@@ -233,6 +246,7 @@ try {
     $notes = & (Join-Path $scriptDir 'Generate-ReleaseNotes.ps1') `
         -Tag $Tag `
         -Repo $repo `
+        -SetupName $setup.Name `
         -ZipName $zip.Name `
         -IntegrityName $integrityName `
         -Ref 'HEAD^'
@@ -242,7 +256,7 @@ try {
         throw 'Release notes were not generated.'
     }
 
-    $assetPaths = @($zip.FullName, $integrityPath)
+    $assetPaths = @($setup.FullName, $zip.FullName, $integrityPath)
     $publishArguments = @{
         Tag            = $Tag
         NotesFile      = $notesPath
