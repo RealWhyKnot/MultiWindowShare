@@ -15,6 +15,7 @@ internal sealed class MainForm : Form
     private readonly ComboBox _resolution = new() { Width = 150, DropDownStyle = ComboBoxStyle.DropDownList };
     private readonly Button _start = new() { Text = "Start", Width = 90 };
     private readonly Label _status = new() { Dock = DockStyle.Fill };
+    private readonly LinkLabel _updateLink = new() { AutoSize = true, Anchor = AnchorStyles.Right, Margin = new Padding(3, 0, 6, 0) };
     private readonly System.Windows.Forms.Timer _audioCheck = new() { Interval = AudioCheckMs };
     private readonly AppSettings _settings = AppSettings.Load();
     private readonly HashSet<IntPtr> _audioWarned = [];
@@ -33,13 +34,14 @@ internal sealed class MainForm : Form
         StartPosition = FormStartPosition.CenterScreen;
         RestoreGeometry();
 
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(10) };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7, Padding = new Padding(10) };
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 24));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 20));
 
         layout.Controls.Add(new Label { Text = "Windows to share (toggle any time, even mid-share)", Dock = DockStyle.Fill }, 0, 0);
         layout.Controls.Add(_picker, 0, 1);
@@ -52,10 +54,15 @@ internal sealed class MainForm : Form
         buttons.Controls.Add(new Label { Text = "Stream resolution", AutoSize = true, Margin = new Padding(3, 8, 3, 0) });
         layout.Controls.Add(buttons, 0, 4);
         layout.Controls.Add(_status, 0, 5);
+        layout.Controls.Add(_updateLink, 0, 6);
 
         Controls.Add(layout);
 
         _start.Click += (_, _) => ToggleShare();
+        string version = $"Version {Updater.VersionText.Split('+')[0]}. ";
+        _updateLink.Text = version + "Check for updates";
+        _updateLink.LinkArea = new LinkArea(version.Length, _updateLink.Text.Length - version.Length);
+        _updateLink.LinkClicked += (_, _) => CheckForUpdate();
         _picker.TargetChecked += OnTargetChecked;
         _picker.TargetUnchecked += hwnd =>
         {
@@ -186,6 +193,7 @@ internal sealed class MainForm : Form
             _audioCheck.Stop();
             StopAudio();
             _start.Text = "Start";
+            _updateLink.Enabled = true;
             ShowStatus();
             if (error is not null)
             {
@@ -196,6 +204,7 @@ internal sealed class MainForm : Form
         };
         _output = output;
         _start.Text = "Stop";
+        _updateLink.Enabled = false;
         _audioWarned.Clear();
 
         IReadOnlyList<string> failed;
@@ -372,6 +381,39 @@ internal sealed class MainForm : Form
         }
         catch (Exception)
         {
+            return;
+        }
+
+        OfferUpdate();
+    }
+
+    private async void CheckForUpdate()
+    {
+        if (!ReleaseVersion.TryParse(Updater.VersionText, out ReleaseVersion current) || current.Channel == ReleaseChannel.Dev)
+        {
+            MessageBox.Show(this, "This is a development build, so it doesn't update itself.", "MultiWindowShare");
+            return;
+        }
+
+        _updateLink.Enabled = false;
+        try
+        {
+            _pendingUpdate = await Updater.FindAsync(skippedTag: null);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"Could not check for updates: {ex.Message}", "MultiWindowShare",
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+        finally
+        {
+            _updateLink.Enabled = _output is null;
+        }
+
+        if (_pendingUpdate is null)
+        {
+            MessageBox.Show(this, $"You have the latest version, {current}.", "MultiWindowShare");
             return;
         }
 
