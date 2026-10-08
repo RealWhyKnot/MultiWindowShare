@@ -4,6 +4,22 @@
 
 ---
 
+## v2026.10.8.0 - 2026-10-08
+
+### Added
+- **ui:** Show the version and a Check for updates link under Start (1f0b41b)
+- **updates:** Check for a newer release at startup and update in place (00c26be)
+- **installer:** Ship a per-user setup with each release (7ea3097)
+- **audio:** Send the shared windows' sound with the share (9b766cd)
+- **ui:** Share a hidden output window sized to its tiles (eacd0a7)
+- **layout:** Fit the canvas to its tiles (3f0cfae)
+
+### Fixed
+- **audio:** Recover sound mid-share and report why a window is silent (acebb40)
+- **capture:** Stop presenting from starving source window capture (c2c2354)
+
+---
+
 ## v2026.8.19.0 - 2026-08-19
 
 ### Added
