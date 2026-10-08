@@ -335,11 +335,11 @@ internal static class Smoke
         int exStyle = (int)GetWindowLongPtr(hwnd, -20);
         DwmGetWindowAttribute(hwnd, 14, out int cloaked, sizeof(int));
         bool listable = IsWindowVisible(hwnd) && !IsIconic(hwnd) && cloaked == 0
-            && (exStyle & 0x80) == 0 && GetWindow(hwnd, 4) == IntPtr.Zero;
-        bool offTaskbar = (exStyle & 0x08000000) != 0 && (exStyle & 0x00040000) == 0;
-        Console.WriteLine(listable ? "output window passes the screen-share picker filters" : "output window would be missing from screen-share pickers");
-        Console.WriteLine(offTaskbar ? "output window stays off the taskbar" : "output window shows on the taskbar");
-        ok &= listable && offTaskbar;
+            && DiscordPicker.Lists(exStyle) && GetWindow(hwnd, 4) == IntPtr.Zero;
+        bool background = GetForegroundWindow() != hwnd;
+        Console.WriteLine(listable ? "output window passes the screen-share picker filters" : $"output window would be missing from screen-share pickers (ex style 0x{exStyle:X8})");
+        Console.WriteLine(background ? "output window opened without taking focus" : "output window took focus");
+        ok &= listable && background;
 
         ok &= CheckExternalCapture(hwnd, output.CanvasWidth, output.CanvasHeight);
 
@@ -570,6 +570,9 @@ internal static class Smoke
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetWindow(IntPtr hwnd, uint command);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
     private static extern bool IsWindowVisible(IntPtr hwnd);

@@ -9,8 +9,6 @@ internal sealed class OutputWindow : NativeWindow
     public const string Title = "MultiWindowShare Output";
 
     private const int WsPopup = unchecked((int)0x80000000);
-    private const int WsVisible = 0x10000000;
-    private const int WsExNoActivate = 0x08000000;
     private const int WmSize = 0x0005;
     private const int WmClose = 0x0010;
     private const int WmGetMinMaxInfo = 0x0024;
@@ -41,6 +39,7 @@ internal sealed class OutputWindow : NativeWindow
     private const int CleanFramesBeforeRebuildReset = 600;
     private const int CloseJoinTimeoutMs = 5000;
     private static readonly IntPtr PerMonitorAwareV2 = new(-4);
+    private static readonly int WmTaskbarCreated = RegisterWindowMessage("TaskbarCreated");
 
     private readonly object _gate = new();
     private readonly List<CaptureTarget> _targets;
@@ -85,8 +84,7 @@ internal sealed class OutputWindow : NativeWindow
             CreateHandle(new CreateParams
             {
                 Caption = Title,
-                Style = WsPopup | WsVisible,
-                ExStyle = WsExNoActivate,
+                Style = WsPopup,
                 X = origin.X,
                 Y = origin.Y,
                 Width = CanvasWidth,
@@ -103,6 +101,9 @@ internal sealed class OutputWindow : NativeWindow
             SendMessage(Handle, WmSetIcon, 0, icon.Handle);
             SendMessage(Handle, WmSetIcon, 1, icon.Handle);
         }
+
+        ShowWindow(Handle, SwShowNoActivate);
+        RemoveTaskbarButton();
 
         List<string> failed = [];
         lock (_gate)
@@ -184,6 +185,11 @@ internal sealed class OutputWindow : NativeWindow
 
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg == WmTaskbarCreated)
+        {
+            RemoveTaskbarButton();
+        }
+
         switch (m.Msg)
         {
             case WmGetMinMaxInfo:
@@ -386,6 +392,20 @@ internal sealed class OutputWindow : NativeWindow
         PostMessage(Handle, message, wParam, lParam);
     }
 
+    private void RemoveTaskbarButton()
+    {
+        try
+        {
+            var taskbar = (ITaskbarList)new TaskbarList();
+            taskbar.HrInit();
+            taskbar.DeleteTab(Handle);
+            Marshal.ReleaseComObject(taskbar);
+        }
+        catch (COMException)
+        {
+        }
+    }
+
     private static Point OffscreenOrigin() => new(
         GetSystemMetrics(SmXVirtualScreen) + GetSystemMetrics(SmCxVirtualScreen) + OffscreenGap,
         GetSystemMetrics(SmYVirtualScreen));
@@ -417,8 +437,33 @@ internal sealed class OutputWindow : NativeWindow
         public uint Flags;
     }
 
+    [ComImport, Guid("56FDF342-FD6D-11D0-958A-006097C9A090"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface ITaskbarList
+    {
+        void HrInit();
+
+        void AddTab(IntPtr hwnd);
+
+        void DeleteTab(IntPtr hwnd);
+
+        void ActivateTab(IntPtr hwnd);
+
+        void SetActiveAlt(IntPtr hwnd);
+    }
+
+    [ComImport, Guid("56FDF344-FD6D-11D0-958A-006097C9A090")]
+    private class TaskbarList
+    {
+    }
+
     [DllImport("user32.dll")]
     private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int RegisterWindowMessage(string message);
+
+    [DllImport("user32.dll")]
+    private static extern bool ShowWindow(IntPtr hwnd, int command);
 
     [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int index);
