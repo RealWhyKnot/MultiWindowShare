@@ -85,7 +85,7 @@ Each time it starts, MultiWindowShare checks the releases page for a newer versi
 ## Build and test
 
     ./build.ps1
-    ./lint.ps1 -Check
+    ./.github/lint/lint.ps1 -Check
     ./test.ps1
 
 Needs the .NET 10 SDK (pinned in `global.json`) on Windows. `build.ps1` also activates `.githooks/`, whose `pre-commit` hook runs the lint, build, test and publish checks before each commit.

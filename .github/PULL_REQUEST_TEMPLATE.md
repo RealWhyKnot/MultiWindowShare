@@ -6,7 +6,7 @@
 
 ## Checklist
 
-- [ ] `./build.ps1`, `./lint.ps1 -Check`, and `./test.ps1` all pass locally.
+- [ ] `./build.ps1`, `./.github/lint/lint.ps1 -Check`, and `./test.ps1` all pass locally.
 - [ ] Ran `MultiWindowShare.exe --smoke` if the change touches capture or compositing.
 - [ ] Updated README or CHANGELOG if behavior/setup changed.
 - [ ] Added or updated tests where the change is risky or user-facing.

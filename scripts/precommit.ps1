@@ -69,7 +69,7 @@ if ($docsOnly) {
 }
 
 Invoke-Step -Name 'lint (script checks, format, warnings as errors)' -Command {
-    & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot 'lint.ps1') -Check -ChangedOnly
+    & $shell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot '.github/lint/lint.ps1') -Check -ChangedOnly
 }
 
 Invoke-Step -Name 'restore, build and tests' -Command {

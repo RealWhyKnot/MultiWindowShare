@@ -17,7 +17,7 @@ By contributing, you agree that your contribution may be distributed under GPL-3
 ## Before you open a PR
 
     ./build.ps1
-    ./lint.ps1 -Check
+    ./.github/lint/lint.ps1 -Check
     ./test.ps1
 
 `build.ps1` also activates `.githooks/`, which stamps commit subjects with the build version and
