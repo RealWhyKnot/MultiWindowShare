@@ -1,8 +1,5 @@
-.vs/
 .vscode/
-bin/
-obj/
-[Bb]uild/
+/build/
 artifacts/
 /release/
 /stage/
@@ -10,5 +7,4 @@ artifacts/
 /*.log
 /*.tmp
 version.txt
-*.user
-*.suo
+/target/

@@ -35,7 +35,7 @@ The window's size follows what you share. The tiles are laid out for the stream 
 
 ## How the audio stays silent for you
 
-The obvious approach, muting each source app so you don't hear it, does not work. Windows taps a process's audio after the session mute, so muting a source also zeroes what the capture sees. The spike in `spikes/P0EndpointSpike` measures this directly: playing a tone and toggling its own mute, captured level drops from about 0.177 RMS to 0.00001.
+The obvious approach, muting each source app so you don't hear it, does not work. Windows taps a process's audio after the session mute, so muting a source also zeroes what the capture sees. The spike in `crates/multiwindowshare/examples/endpoint_spike.rs` measures this directly: playing a tone and toggling its own mute, captured level drops from about 0.177 RMS to 0.00001.
 
 What does work is volume, not muting. A source keeps rendering at full volume, but to a playback device with no speakers behind it, so there is nothing to hear locally while the capture still gets a full-strength signal. Windows ships no such device, so this needs a virtual cable: VB-CABLE, Voicemeeter, or any equivalent. The app lists your playback devices and marks the ones that look like cables, and you choose which to use.
 
@@ -67,10 +67,10 @@ Audio follows the same selection. Each shared app's sound is captured, mixed and
 
 ## Layout
 
-- `src/MultiWindowShare` - the app. `Capture/` enumerates windows and drives Windows.Graphics.Capture and the D3D11 grid compositor, `UI/` holds the picker, the main form and the hidden output window, `Audio/` lists playback devices and runs the per-process capture and replay, `App/` covers settings and the `--smoke` check.
-- `src/MultiWindowShare.Core` - logic with no OS dependencies: the mixer, jitter buffer, ring buffer, process-tree echo check, aspect-aware grid layout, cable detection. Unit-tested.
-- `spikes/P0EndpointSpike` - the audio measurement described above.
-- `tests/MultiWindowShare.Tests` - xUnit coverage of Core.
+- `crates/multiwindowshare` - the app. `native/` enumerates windows, `video/` drives Windows.Graphics.Capture and the D3D11 grid compositor and owns the hidden output window, `ui/` holds the picker and the main window, `audio/` lists playback devices and runs the per-process capture and replay, and `settings.rs`, `updater/` and `cli.rs` cover settings, updates and the `--smoke` check.
+- `crates/multiwindowshare-core` - logic with no OS dependencies: the mixer, jitter buffer, ring buffer, process-tree echo check, aspect-aware grid layout, cable detection. Unit-tested.
+- `crates/multiwindowshare/examples/endpoint_spike.rs` - the audio measurement described above.
+- `crates/*/tests` - integration and UI tests.
 
 ## Install
 
@@ -88,7 +88,7 @@ Each time it starts, MultiWindowShare checks the releases page for a newer versi
     ./.github/lint/lint.ps1 -Check
     ./test.ps1
 
-Needs the .NET 10 SDK (pinned in `global.json`) on Windows. `build.ps1` also activates `.githooks/`, whose `pre-commit` hook runs the lint, build, test and publish checks before each commit.
+Needs the Rust toolchain pinned in `rust-toolchain.toml` on Windows. `build.ps1` also activates `.githooks/`, whose `pre-commit` hook runs the lint, build, test and release build checks before each commit. `pre-push` runs the lint and tests again, plus the PowerShell and shell linters.
 
 Three flags help when something looks wrong:
 
@@ -100,7 +100,7 @@ Three flags help when something looks wrong:
 
     ./build.ps1 -Release
 
-Produces a compressed, self-contained, single-exe win-x64 zip and a per-user setup under `release/`. The setup is built from `installer/installer.nsi` and needs NSIS 3 (`makensis` in `C:\Program Files (x86)\NSIS` or on `PATH`). `./scripts/release.ps1` builds both, runs `.github/scripts/Test-Installer.ps1` against the setup, tags the commit and publishes it as a GitHub release (`-DryRun` stops before any commit, tag, push or publish); see [.github/RELEASE_WORKFLOW.md](.github/RELEASE_WORKFLOW.md).
+Produces a win-x64 zip containing one static exe and LICENSE, plus a per-user setup under `release/`. The setup is built from `installer/installer.nsi` and needs NSIS 3 (`makensis` in `C:\Program Files (x86)\NSIS` or on `PATH`). `./scripts/release.ps1` builds both, runs `.github/scripts/Test-Installer.ps1` against the setup, tags the commit and publishes it as a GitHub release (`-DryRun` stops before any commit, tag, push or publish); see [.github/RELEASE_WORKFLOW.md](.github/RELEASE_WORKFLOW.md).
 
 ## Requirements
 

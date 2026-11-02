@@ -1,0 +1,77 @@
+[workspace]
+members = ["crates/multiwindowshare-core", "crates/multiwindowshare"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.99"
+version = "0.1.0"
+publish = false
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+embed-resource = "3.0.12"
+multiwindowshare-core = { path = "crates/multiwindowshare-core" }
+num-traits = "0.2.19"
+proptest = "1.12.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = { version = "0.11.1", default-features = false }
+zip = { version = "9.2.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+thiserror = "2.0.21"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std"] }
+ureq = { version = "3.5.0", default-features = false, features = ["native-tls"] }
+windows-core = "0.62.2"
+windows = { version = "0.62.2", features = [
+    "Win32_Media_Audio", "Win32_Media_KernelStreaming", "Win32_Devices_FunctionDiscovery", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_Globalization",
+    "Foundation", "Graphics_Capture", "Graphics_DirectX_Direct3D11",
+    "Win32_Graphics_Direct3D_Fxc", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common",
+    "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture",
+    "Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Graphics_GdiPlus", "Win32_Security",
+    "Win32_Storage_FileSystem", "Win32_Storage_Xps", "Win32_System_Com",
+    "Win32_System_Console", "Win32_System_LibraryLoader", "Win32_System_Memory",
+    "Win32_System_StationsAndDesktops", "Win32_System_Threading", "Win32_System_JobObjects", "Win32_System_IO",
+    "Win32_UI_Accessibility", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+[workspace.lints.rust]
+unknown_lints = "deny"
+unreachable_pub = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+undocumented_unsafe_blocks = "deny"
+unnecessary_safety_comment = "deny"
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+self_named_module_files = "deny"
+ref_option = "deny"
+needless_pass_by_value = "deny"
+fn_params_excessive_bools = "deny"
+clone_on_ref_ptr = "deny"
+redundant_clone = "deny"
+match_wildcard_for_single_variants = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_sign_loss = "deny"
+cast_lossless = "deny"
+cast_precision_loss = "deny"
+as_conversions = "deny"
+map_err_ignore = "deny"
+format_push_string = "deny"
+needless_collect = "deny"
+significant_drop_tightening = "deny"
+manual_assert_eq = "deny"
+assert_is_empty = "deny"
+print_stdout = "deny"
+print_stderr = "deny"

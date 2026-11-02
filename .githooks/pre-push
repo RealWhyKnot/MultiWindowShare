@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+shopt -s inherit_errexit
+
+die() {
+  printf '%s\n' "pre-push BLOCKED: $*" >&2
+  exit 1
+}
+
+repo_root=$(git rev-parse --show-toplevel)
+cd "${repo_root}"
+pwsh_bin=''
+for candidate in pwsh pwsh.exe powershell.exe powershell; do
+  if command -v "${candidate}" >/dev/null 2>&1; then
+    pwsh_bin=${candidate}
+    break
+  fi
+done
+[[ -n ${pwsh_bin} ]] || die 'PowerShell not found.'
+command -v cargo >/dev/null 2>&1 || die 'cargo not found.'
+if "${pwsh_bin}" -NoProfile -ExecutionPolicy Bypass -File "${repo_root}/.github/lint/lint.ps1" -Check; then
+  cargo test --workspace --all-targets --locked
+  "${pwsh_bin}" -NoProfile -File "${repo_root}/.github/lint/Invoke-PSLint.ps1"
+  windows_root=$(cygpath -w "${repo_root}")
+  MSYS_NO_PATHCONV=1 timeout 120 wsl.exe -d agent --cd "${windows_root}" -- bash .github/lint/shell-gate.sh
+  exit 0
+else
+  die 'fix the step above.'
+fi

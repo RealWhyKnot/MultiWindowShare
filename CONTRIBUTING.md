@@ -21,14 +21,16 @@ By contributing, you agree that your contribution may be distributed under GPL-3
     ./test.ps1
 
 `build.ps1` also activates `.githooks/`, which stamps commit subjects with the build version and
-runs lint, build, tests and a publish smoke before each commit.
+runs lint, build, tests and a release build before each commit. The pre-push hook runs the lint and
+tests again, plus the PowerShell and shell linters. `./test.ps1 -EndToEnd` also builds two versions
+of the portable exe and checks that the older one updates itself to the newer.
 
 Commit subjects follow conventional commits: `type(scope): description`. The types that reach the
 changelog are `feat`, `fix`, `perf`, `refactor`, `revert`, and `chore(deps)`.
 
 ## Where things live
 
-`src/MultiWindowShare.Core` has no OS dependencies and is where new logic should go whenever it can:
-everything there is unit-testable without a window, a GPU, or an audio device. `src/MultiWindowShare`
-is the part that talks to Windows. If you find yourself wanting to test something in the app project,
-that is usually a sign the logic belongs in Core.
+`crates/multiwindowshare-core` has no OS dependencies and is where new logic should go whenever it
+can: everything there is unit-testable without a window, a GPU, or an audio device.
+`crates/multiwindowshare` is the part that talks to Windows. If you find yourself wanting to test
+something in the app crate, that is usually a sign the logic belongs in Core.

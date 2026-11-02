@@ -1,28 +1,25 @@
 #!/usr/bin/env bash
-set -uo pipefail
+set -euo pipefail
+shopt -s inherit_errexit
 
-repo_root="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
-[ -f "$repo_root/scripts/precommit.ps1" ] || exit 0
+die() {
+  printf '%s\n' "pre-commit BLOCKED: $*" >&2
+  exit 1
+}
 
-pwsh_bin=""
-for c in pwsh pwsh.exe powershell.exe powershell; do
-  if command -v "$c" >/dev/null 2>&1; then pwsh_bin="$c"; break; fi
+repo_root=$(git rev-parse --show-toplevel)
+cd "${repo_root}"
+pwsh_bin=''
+for candidate in pwsh pwsh.exe powershell.exe powershell; do
+  if command -v "${candidate}" >/dev/null 2>&1; then
+    pwsh_bin=${candidate}
+    break
+  fi
 done
-
-if [ -z "$pwsh_bin" ]; then
-  echo "pre-commit BLOCKED: PowerShell not found." >&2
-  exit 1
+[[ -n ${pwsh_bin} ]] || die 'PowerShell not found.'
+command -v cargo >/dev/null 2>&1 || die 'cargo not found.'
+if "${pwsh_bin}" -NoProfile -ExecutionPolicy Bypass -File "${repo_root}/scripts/precommit.ps1"; then
+  exit 0
+else
+  die 'fix the step above.'
 fi
-
-if ! command -v dotnet >/dev/null 2>&1; then
-  echo "pre-commit BLOCKED: dotnet not found." >&2
-  exit 1
-fi
-
-"$pwsh_bin" -NoProfile -ExecutionPolicy Bypass -File "$repo_root/scripts/precommit.ps1"
-if [ "$?" -ne 0 ]; then
-  echo "pre-commit BLOCKED: fix the step above." >&2
-  exit 1
-fi
-
-exit 0

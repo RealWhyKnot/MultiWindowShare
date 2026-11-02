@@ -1,9 +1,14 @@
+#!/usr/bin/env pwsh
 [CmdletBinding()]
 param(
-    [string] $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+    [string] $Root = ''
 )
 
 $ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+if (-not $Root) {
+    $Root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+}
 $errors = New-Object System.Collections.Generic.List[string]
 
 $tracked = @(& git -C $Root ls-files '*.ps1' '*.psm1' '*.psd1')
@@ -14,10 +19,11 @@ foreach ($relative in $tracked) {
     $path = Join-Path $Root $relative
     if (-not (Test-Path -LiteralPath $path)) { continue }
     $parseErrors = $null
-    [void][System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$parseErrors)
+    $null = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$parseErrors)
     foreach ($e in @($parseErrors)) {
         if (-not $e) { continue }
-        $errors.Add("$relative (line $($e.Extent.StartLineNumber):$($e.Extent.StartColumnNumber)): $($e.Message)") | Out-Null
+        $position = "$($e.Extent.StartLineNumber):$($e.Extent.StartColumnNumber)"
+        $null = $errors.Add("$relative (line $position): $($e.Message)")
     }
 }
 
@@ -28,3 +34,4 @@ if ($errors.Count -gt 0) {
 }
 
 Write-Host "Parsed $($tracked.Count) tracked PowerShell file(s) cleanly."
+exit 0

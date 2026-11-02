@@ -3,96 +3,52 @@
 param(
     [switch] $Check,
     [switch] $ChangedOnly,
-    [string] $ChangedBase = "origin/main",
-    [switch] $NoRestore
+    [string] $ChangedBase = 'origin/main'
 )
 
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
-Set-Location (Join-Path $PSScriptRoot "../..")
 
-function Invoke-Step {
-    param(
-        [Parameter(Mandatory=$true)][string] $Name,
-        [Parameter(Mandatory=$true)][scriptblock] $Command
-    )
-
-    Write-Host "lint: $Name"
-    & $Command
-    if ($LASTEXITCODE -ne 0) {
-        throw "$Name failed with exit code $LASTEXITCODE"
-    }
-}
-
-function Get-ChangedCSharpFiles {
+function Get-ChangedRustFile {
+    [CmdletBinding()]
+    [OutputType([string[]])]
     param([string] $Base)
-
-    $output = @()
-    $committed = & git diff --name-only --diff-filter=ACMRT "$Base...HEAD" 2>$null
+    $range = "$Base...HEAD"
+    $committed = & {
+        param([string] $Revision)
+        $ErrorActionPreference = 'Continue'
+        git diff --name-only --diff-filter=ACMRT $Revision 2>$null
+    } $range
     if ($LASTEXITCODE -ne 0) {
-        $committed = & git diff --name-only --diff-filter=ACMRT "$Base..HEAD" 2>$null
+        $range = "$Base..HEAD"
+        $committed = & {
+            param([string] $Revision)
+            $ErrorActionPreference = 'Continue'
+            git diff --name-only --diff-filter=ACMRT $Revision 2>$null
+        } $range
     }
-    if ($LASTEXITCODE -eq 0 -and $committed) {
-        $output += @($committed)
-    }
-    $global:LASTEXITCODE = 0
+    if ($LASTEXITCODE -ne 0) { $committed = @() }
+    $staged = @(git diff --cached --name-only --diff-filter=ACMRT)
+    if ($LASTEXITCODE -ne 0) { throw "git diff failed ($LASTEXITCODE)" }
+    @($committed; $staged) | Sort-Object -Unique | Where-Object { $_ -match '\.rs$' -and (Test-Path -LiteralPath $_) }
+}
 
-    $staged = & git diff --cached --name-only --diff-filter=ACMRT 2>$null
-    if ($LASTEXITCODE -eq 0 -and $staged) {
-        $output += @($staged)
-    }
-    $global:LASTEXITCODE = 0
-
-    $files = @()
-    foreach ($file in @($output | Select-Object -Unique)) {
-        if ($file -match '\.cs$' -and
-            $file -notmatch '(^|/)(bin|obj|build|release|stage)(/|$)') {
-            $files += $file
+Set-Location -LiteralPath (Join-Path $PSScriptRoot '../..')
+Import-Module -Name (Join-Path $PSScriptRoot 'RustGate.psm1')
+if (-not $Check) {
+    if ($ChangedOnly) {
+        $files = @(Get-ChangedRustFile -Base $ChangedBase)
+        if ($files.Count -eq 0) {
+            Write-Host 'lint: no changed Rust files to format-check.'
+        } else {
+            rustfmt --edition 2024 --config skip_children=true @files
+            if ($LASTEXITCODE -ne 0) { throw "rustfmt failed ($LASTEXITCODE)" }
         }
-    }
-    return $files
-}
-
-Invoke-Step -Name "script syntax and tests" -Command {
-    ./.github/scripts/Test-ScriptSyntax.ps1
-    ./.github/scripts/Test-UpdateChangelog.ps1
-    ./.github/scripts/Test-GenerateReleaseNotes.ps1
-}
-
-if (-not $NoRestore) {
-    Invoke-Step -Name "restore" -Command {
-        dotnet restore MultiWindowShare.slnx
-    }
-}
-
-$formatArgs = @("format", "MultiWindowShare.slnx", "--verbosity", "minimal")
-if ($NoRestore) {
-    $formatArgs += "--no-restore"
-}
-if ($Check) {
-    $formatArgs += "--verify-no-changes"
-}
-
-$skipFormat = $false
-if ($ChangedOnly) {
-    $changedCSharp = @(Get-ChangedCSharpFiles -Base $ChangedBase)
-    if ($changedCSharp.Count -eq 0) {
-        Write-Host "lint: no changed C# files to format-check."
-        $skipFormat = $true
     } else {
-        $formatArgs += "--include"
-        $formatArgs += $changedCSharp
+        cargo fmt
+        if ($LASTEXITCODE -ne 0) { throw "cargo fmt failed ($LASTEXITCODE)" }
     }
 }
-
-if (-not $skipFormat) {
-    Invoke-Step -Name "dotnet format" -Command {
-        dotnet @formatArgs
-    }
-}
-
-Invoke-Step -Name "warnings as errors" -Command {
-    dotnet build MultiWindowShare.slnx --configuration Release /warnaserror
-}
-
-Write-Host "lint: passed."
+Invoke-RustGate -SkipTests
+Write-Host 'lint: passed.'
+exit 0

@@ -17,8 +17,8 @@ SetCompressor /SOLID lzma
 !include "FileFunc.nsh"
 !include "LogicLib.nsh"
 
-!define MUI_ICON "..\src\MultiWindowShare\Assets\AppIcon.ico"
-!define MUI_UNICON "..\src\MultiWindowShare\Assets\AppIcon.ico"
+!define MUI_ICON "..\crates\multiwindowshare\assets\AppIcon.ico"
+!define MUI_UNICON "..\crates\multiwindowshare\assets\AppIcon.ico"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\${EXENAME}"
 !define MUI_FINISHPAGE_RUN_TEXT "Start MultiWindowShare"
 !define MUI_FINISHPAGE_TEXT_LARGE

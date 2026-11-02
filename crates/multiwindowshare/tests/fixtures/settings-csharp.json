@@ -1,0 +1,11 @@
+{
+  "SinkDeviceId": "fixture-sink-\u6771\u4EAC",
+  "CanvasWidth": 2560,
+  "CanvasHeight": 1440,
+  "MainWindowX": -240,
+  "MainWindowY": 80,
+  "MainWindowWidth": 900,
+  "MainWindowHeight": 700,
+  "UpdateCheck": false,
+  "SkippedUpdate": "v2026.10.31.1"
+}

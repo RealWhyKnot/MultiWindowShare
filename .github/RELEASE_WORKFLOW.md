@@ -4,7 +4,7 @@ Releases are cut from a local checkout. There are no GitHub Actions workflows in
 
 ## Checks on every commit
 
-`.githooks/pre-commit` runs `scripts/precommit.ps1`: script syntax and tests, `dotnet format --verify-no-changes` on changed C# files, a Release build with warnings as errors, the unit tests, and a single-file win-x64 publish smoke. It blocks the commit and names the failing step. Commits that stage only `*.md`, `LICENSE`, `.gitignore` or `.gitattributes` skip the build checks.
+`.githooks/pre-commit` runs `scripts/precommit.ps1`: script syntax and tests, `cargo fmt --check`, clippy with warnings as errors, the Rust tests and style checks, and a release build. It blocks the commit and names the failing step. Commits that stage only `*.md`, `LICENSE`, `.gitignore` or `.gitattributes` skip the build checks.
 
 `build.ps1` activates `.githooks/` through `core.hooksPath`. The `commit-msg` and `prepare-commit-msg` hooks stamp and validate commit subjects.
 
@@ -39,4 +39,4 @@ Release notes come from the promoted `CHANGELOG.md` section through `.github/scr
 
 ## Requirements
 
-PowerShell 7, the .NET SDK pinned in `global.json`, NSIS 3 (`makensis`), `gh` signed in, and a clone of `RealWhyKnot/workflows` beside this repository (`../workflows`, or pass `-WorkflowsRoot`).
+PowerShell 7, the Rust toolchain pinned in `rust-toolchain.toml`, NSIS 3 (`makensis`), `gh` signed in, and a clone of `RealWhyKnot/workflows` beside this repository (`../workflows`, or pass `-WorkflowsRoot`).
