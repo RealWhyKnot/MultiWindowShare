@@ -17,11 +17,11 @@ proptest = "1.12.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = { version = "0.11.1", default-features = false }
-zip = { version = "9.2.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+zip = { version = "9.3.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 thiserror = "2.0.21"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std"] }
-ureq = { version = "3.5.0", default-features = false, features = ["native-tls"] }
+ureq = { version = "3.5.1", default-features = false, features = ["native-tls"] }
 windows-core = "0.62.2"
 windows = { version = "0.62.2", features = [
     "Win32_Media_Audio", "Win32_Media_KernelStreaming", "Win32_Devices_FunctionDiscovery", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_Globalization",
