@@ -105,7 +105,7 @@ if ($priorTag) {
     $null = $lines.Add("- [Full commit log since $priorTag](https://github.com/$Repo/compare/$priorTag...$Tag)")
 }
 $null = $lines.Add("- [Changelog](https://github.com/$Repo/blob/main/CHANGELOG.md)")
-$null = $lines.Add("- [Report a bug](https://github.com/$Repo/issues/new/choose)")
+$null = $lines.Add("- [Report a bug](https://github.com/$Repo/issues/new)")
 
 $lines -join "`n"
 exit 0
