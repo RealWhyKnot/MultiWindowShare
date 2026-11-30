@@ -88,7 +88,7 @@ Each time it starts, MultiWindowShare checks the releases page for a newer versi
     ./.github/lint/lint.ps1 -Check
     ./test.ps1
 
-Needs the Rust toolchain pinned in `rust-toolchain.toml` on Windows. `build.ps1` also activates `.githooks/`, whose `pre-commit` hook runs the lint, build, test and release build checks before each commit. `pre-push` runs the lint and tests again, plus the PowerShell and shell linters.
+Needs the Rust toolchain pinned in `rust-toolchain.toml` on Windows. `build.ps1` also activates `.githooks/`, whose `pre-commit` hook runs the lint, build, test and release build checks before each commit. `pre-push` runs the lint, tests and release build again, plus the PowerShell and shell linters.
 
 Three flags help when something looks wrong:
 

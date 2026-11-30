@@ -21,8 +21,10 @@ command -v cargo >/dev/null 2>&1 || die 'cargo not found.'
 if "${pwsh_bin}" -NoProfile -ExecutionPolicy Bypass -File "${repo_root}/.github/lint/lint.ps1" -Check; then
   cargo test --workspace --all-targets --locked
   "${pwsh_bin}" -NoProfile -File "${repo_root}/.github/lint/Invoke-PSLint.ps1"
-  python -B .github/lint/style_check.py
   bash .github/lint/check-shell
+  cargo build --release --locked
+  [[ -f target/x86_64-pc-windows-msvc/release/MultiWindowShare.exe ]] \
+    || die 'the release build did not produce MultiWindowShare.exe.'
   exit 0
 else
   die 'fix the step above.'

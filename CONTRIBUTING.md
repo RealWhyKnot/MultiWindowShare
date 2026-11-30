@@ -21,9 +21,9 @@ By contributing, you agree that your contribution may be distributed under GPL-3
     ./test.ps1
 
 `build.ps1` also activates `.githooks/`, which stamps commit subjects with the build version and
-runs lint, build, tests and a release build before each commit. The pre-push hook runs the lint and
-tests again, plus the PowerShell and shell linters. `./test.ps1 -EndToEnd` also builds two versions
-of the portable exe and checks that the older one updates itself to the newer.
+runs lint, build, tests and a release build before each commit. The pre-push hook runs the lint,
+tests and release build again, plus the PowerShell and shell linters. `./test.ps1 -EndToEnd` also
+builds two versions of the portable exe and checks that the older one updates itself to the newer.
 
 Commit subjects follow conventional commits: `type(scope): description`. The types that reach the
 changelog are `feat`, `fix`, `perf`, `refactor`, `revert`, and `chore(deps)`.
