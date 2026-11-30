@@ -86,8 +86,14 @@ try {
     }
 
     Invoke-Step -Name 'release build' -Command {
-        cargo build --release --locked
-        if ($LASTEXITCODE -ne 0) { throw "cargo build failed with exit $LASTEXITCODE" }
+        $previousVersion = $env:MWS_VERSION
+        try {
+            $env:MWS_VERSION = [IO.File]::ReadAllText((Join-Path $repoRoot 'version.txt')).Trim()
+            cargo build --release --locked
+            if ($LASTEXITCODE -ne 0) { throw "cargo build failed with exit $LASTEXITCODE" }
+        } finally {
+            $env:MWS_VERSION = $previousVersion
+        }
         $exe = Join-Path $repoRoot 'target/x86_64-pc-windows-msvc/release/MultiWindowShare.exe'
         if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
             throw 'The release build did not produce MultiWindowShare.exe.'

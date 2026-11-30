@@ -209,12 +209,6 @@ Remove-Item -LiteralPath $resolved -Force
 $isPrerelease = $resolvedValues['prerelease'] -eq 'true'
 $version = $resolvedValues['version']
 
-Write-Section -Text 'validate scripts'
-foreach ($check in @('Test-ScriptSyntax.ps1', 'Test-UpdateChangelog.ps1', 'Test-GenerateReleaseNotes.ps1')) {
-    Write-Host "release: $check"
-    Invoke-ChildScript -Path (Join-Path $scriptDir $check)
-}
-
 Write-Section -Text 'validate version sequence'
 Invoke-Script -Path $sequenceScript -Arguments @{
     Tag              = $Tag
@@ -248,7 +242,8 @@ try {
     $changelogDiff = @(Invoke-Git -Arguments @('--no-pager', 'diff', '--', 'CHANGELOG.md'))
 
     Write-Section -Text "build release assets for $version"
-    Invoke-ChildScript -Path (Join-Path $repoRoot 'build.ps1') -Arguments @('-Version', $version, '-Release')
+    $buildArguments = @('-Version', $version, '-Release', '-SkipChecks')
+    Invoke-ChildScript -Path (Join-Path $repoRoot 'build.ps1') -Arguments $buildArguments
 
     $zip = @(Get-ChildItem -LiteralPath $releaseDir -File -Filter '*.zip') | Select-Object -First 1
     if (-not $zip) { throw 'Expected a zip release asset under release/.' }

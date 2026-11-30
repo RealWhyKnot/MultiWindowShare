@@ -12,7 +12,7 @@ Releases are cut from a local checkout. There are no GitHub Actions workflows in
 
     ./scripts/release.ps1
 
-Run it from a clean `main` that is not behind `origin/main`. It picks the tag `vYYYY.M.D.N` (Central time date, next same-day revision), validates it with the shared `resolve-tag` and `version-sequence` scripts, appends and promotes the changelog, builds the compressed single-file win-x64 zip and the per-user NSIS setup, runs the installer test, writes the integrity TSV and the notes, tags and pushes the tag, publishes the GitHub release through a draft, then commits the promoted `CHANGELOG.md` and pushes `main`.
+Run it from a clean `main` that is not behind `origin/main`. It picks the tag `vYYYY.M.D.N` (Central time date, next same-day revision), validates it with the shared `resolve-tag` and `version-sequence` scripts, appends and promotes the changelog, builds the compressed single-file win-x64 zip and the per-user NSIS setup without rerunning the lint and tests the hooks already ran on that commit, runs the installer test, writes the integrity TSV and the notes, tags and pushes the tag, publishes the GitHub release through a draft, then commits the promoted `CHANGELOG.md` and pushes `main`.
 
 `-Tag vYYYY.M.D.N` overrides the computed tag. Re-running with a tag that already points at `HEAD` replaces its release.
 

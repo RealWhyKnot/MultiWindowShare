@@ -18,6 +18,10 @@ for candidate in pwsh pwsh.exe powershell.exe powershell; do
 done
 [[ -n ${pwsh_bin} ]] || die 'PowerShell not found.'
 command -v cargo >/dev/null 2>&1 || die 'cargo not found.'
+if [[ -f version.txt ]]; then
+  MWS_VERSION=$(tr -d '\r\n' <version.txt)
+  export MWS_VERSION
+fi
 if "${pwsh_bin}" -NoProfile -ExecutionPolicy Bypass -File "${repo_root}/.github/lint/lint.ps1" -Check; then
   cargo test --workspace --all-targets --locked
   "${pwsh_bin}" -NoProfile -File "${repo_root}/.github/lint/Invoke-PSLint.ps1"

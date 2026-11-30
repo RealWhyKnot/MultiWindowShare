@@ -3,7 +3,8 @@
 param(
     [string] $Version = '',
     [ValidateSet('Debug', 'Release')][string] $Configuration = 'Release',
-    [switch] $Release
+    [switch] $Release,
+    [switch] $SkipChecks
 )
 
 $ErrorActionPreference = 'Stop'
@@ -52,7 +53,7 @@ Write-Host "Build version: $Version"
 $previousVersion = $env:MWS_VERSION
 try {
     $env:MWS_VERSION = $Version
-    Invoke-RustGate
+    if (-not $SkipChecks) { Invoke-RustGate }
     $cargoProfile = @()
     if ($Release -or $Configuration -eq 'Release') { $cargoProfile = @('--release') }
     cargo build --locked @cargoProfile
