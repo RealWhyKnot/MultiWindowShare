@@ -77,6 +77,11 @@ try {
     if ($addedHeadings -ne 1) {
         throw "Append should leave one ### Added heading, found $addedHeadings."
     }
+    $sectionHeadings = @([regex]::Matches($appended, '(?m)^### .*\r?$')).Count
+    $spacedHeadings = @([regex]::Matches($appended, '(?m)^### .*\r?\n\r?\n')).Count
+    if ($sectionHeadings -eq 0 -or $spacedHeadings -ne $sectionHeadings) {
+        throw "Every ### heading needs a blank line after it; $spacedHeadings of $sectionHeadings do."
+    }
     foreach ($expected in @('Newer entry', 'Older entry', 'Older change', 'Rewrote the app in Rust')) {
         if ($appended -notmatch [regex]::Escape($expected)) {
             throw "Append dropped '$expected'."
