@@ -32,7 +32,7 @@ function Invoke-Git {
     param([string[]] $Arguments)
     $global:LASTEXITCODE = 0
     $output = @(& git @Arguments)
-    Assert-Native -What "git $($Arguments -join ' ')"
+    if ($LASTEXITCODE -ne 0) { throw "git $($Arguments -join ' ') failed with exit code $LASTEXITCODE" }
     return $output
 }
 
@@ -107,8 +107,8 @@ function Write-Utf8NoBom {
     [System.IO.File]::WriteAllText($Path, $Content, (New-Object System.Text.UTF8Encoding($false)))
 }
 
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-Set-Location $repoRoot
+$repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+Set-Location -LiteralPath $repoRoot
 
 $shell = (Get-Process -Id $PID).Path
 $tagPattern = '^v\d{4}\.\d+\.\d+\.\d+(-[A-Za-z0-9][A-Za-z0-9.-]*)?$'

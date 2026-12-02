@@ -30,14 +30,17 @@ impl RingBuffer {
         })
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.count
     }
 
+    #[must_use]
     pub fn capacity(&self) -> usize {
         self.samples.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.count == 0
     }

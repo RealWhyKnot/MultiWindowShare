@@ -40,7 +40,10 @@ pub fn describe(error: &Error) -> String {
     }
 }
 
-fn checked<T>(result: windows::core::Result<T>, operation: &str) -> windows::core::Result<T> {
+fn checked<Value>(
+    result: windows::core::Result<Value>,
+    operation: &str,
+) -> windows::core::Result<Value> {
     result.map_err(|error| {
         Error::new(
             error.code(),

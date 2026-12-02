@@ -3,7 +3,7 @@ pub(crate) mod metrics;
 use multiwindowshare::native::desktop::Desktop;
 use std::error::Error;
 use windows::Win32::UI::WindowsAndMessaging::*;
-pub(crate) type CheckResult<T = ()> = Result<T, Box<dyn Error>>;
+pub(crate) type CheckResult<Value = ()> = Result<Value, Box<dyn Error>>;
 pub(crate) fn pump() {
     let mut message = MSG::default();
     // SAFETY: PeekMessage initializes each message before dispatch on the window-owning thread.

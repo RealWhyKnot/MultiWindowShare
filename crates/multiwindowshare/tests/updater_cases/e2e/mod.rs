@@ -124,7 +124,7 @@ fn portable_update_downloads_verifies_swaps_relaunches_and_cleans_up() {
     writeln!(io::stdout().lock(), "cleanup complete: all test app processes, private desktop and temporary data/install folders removed").unwrap();
 }
 
-fn until<T>(mut ready: impl FnMut() -> Option<T>) -> T {
+fn until<Value>(mut ready: impl FnMut() -> Option<Value>) -> Value {
     let deadline = Instant::now() + Duration::from_secs(45);
     loop {
         if let Some(value) = ready() {

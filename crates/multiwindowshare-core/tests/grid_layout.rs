@@ -15,8 +15,11 @@ fn total_area(tiles: &[Tile]) -> i64 {
         .sum()
 }
 
-fn overlaps(a: Tile, b: Tile) -> bool {
-    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+fn overlaps(first: Tile, second: Tile) -> bool {
+    first.left < second.left + second.width
+        && second.left < first.left + first.width
+        && first.top < second.top + second.height
+        && second.top < first.top + first.height
 }
 
 fn old_square_grid_area(sources: &[SourceSize], width: i32, height: i32) -> i64 {
@@ -88,8 +91,8 @@ fn tiles_stay_inside_the_canvas() {
             })
             .collect();
         for tile in compute(&sources, 1600, 900) {
-            assert!((0..=1600 - tile.width).contains(&tile.x));
-            assert!((0..=900 - tile.height).contains(&tile.y));
+            assert!((0..=1600 - tile.width).contains(&tile.left));
+            assert!((0..=900 - tile.height).contains(&tile.top));
         }
     }
 }
@@ -105,9 +108,9 @@ fn tiles_do_not_overlap() {
         (1024, 768),
     ]);
     let tiles = compute(&sources, 1200, 800);
-    for (index, &a) in tiles.iter().enumerate() {
-        for &b in &tiles[index + 1..] {
-            assert!(!overlaps(a, b));
+    for (index, &first) in tiles.iter().enumerate() {
+        for &second in &tiles[index + 1..] {
+            assert!(!overlaps(first, second));
         }
     }
 }
@@ -166,12 +169,12 @@ fn same_inputs_produce_the_same_tiles() {
 fn a_one_pixel_source_resize_barely_moves_the_layout() {
     let before = compute(&sources(&[(1600, 900), (1600, 900)]), 1920, 1080);
     let after = compute(&sources(&[(1600, 900), (1601, 900)]), 1920, 1080);
-    for (a, b) in before.iter().zip(&after) {
+    for (first, second) in before.iter().zip(&after) {
         assert!(
-            (a.x - b.x).abs() <= 2
-                && (a.y - b.y).abs() <= 2
-                && (a.width - b.width).abs() <= 2
-                && (a.height - b.height).abs() <= 2
+            (first.left - second.left).abs() <= 2
+                && (first.top - second.top).abs() <= 2
+                && (first.width - second.width).abs() <= 2
+                && (first.height - second.height).abs() <= 2
         );
     }
 }
@@ -180,7 +183,10 @@ fn a_one_pixel_source_resize_barely_moves_the_layout() {
 fn tiles_follow_input_order_row_major() {
     let tiles = compute(&[SourceSize::new(1920, 1080); 5], 1920, 1080);
     for pair in tiles.windows(2) {
-        assert!((pair[1].y == pair[0].y && pair[1].x > pair[0].x) || pair[1].y > pair[0].y);
+        assert!(
+            (pair[1].top == pair[0].top && pair[1].left > pair[0].left)
+                || pair[1].top > pair[0].top
+        );
     }
 }
 
@@ -190,8 +196,8 @@ fn a_zero_sized_source_still_gets_a_tile_in_bounds() {
     assert_eq!(tiles.len(), 2);
     for tile in tiles {
         assert!(tile.width > 0 && tile.height > 0);
-        assert!((0..=1920 - tile.width).contains(&tile.x));
-        assert!((0..=1080 - tile.height).contains(&tile.y));
+        assert!((0..=1920 - tile.width).contains(&tile.left));
+        assert!((0..=1080 - tile.height).contains(&tile.top));
     }
 }
 

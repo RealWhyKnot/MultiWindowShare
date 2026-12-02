@@ -28,7 +28,8 @@ impl AudioMix {
     pub fn new(prime_samples: usize, max_samples: usize) -> Result<Self, AudioMixError> {
         let capacity = max_samples.checked_mul(2).filter(|capacity| {
             *capacity
-                <= usize::try_from(isize::MAX).expect("isize::MAX fits usize") / size_of::<f32>()
+                <= usize::try_from(isize::MAX).expect("isize::MAX always fits in usize")
+                    / size_of::<f32>()
         });
         match capacity {
             Some(capacity) if prime_samples > 0 && prime_samples <= max_samples => Ok(Self {
@@ -41,10 +42,12 @@ impl AudioMix {
         }
     }
 
+    #[must_use]
     pub fn len(&self) -> usize {
         self.sources.len()
     }
 
+    #[must_use]
     pub fn is_empty(&self) -> bool {
         self.sources.is_empty()
     }

@@ -33,8 +33,8 @@ pub(super) fn compile(root: &Path, output: &Path) -> Result<(), Box<dyn Error>> 
                 profile,
                 D3DCOMPILE_OPTIMIZATION_LEVEL3,
                 0,
-                &mut bytecode,
-                Some(&mut errors),
+                &raw mut bytecode,
+                Some(&raw mut errors),
             ) {
                 let details = errors
                     .as_ref()

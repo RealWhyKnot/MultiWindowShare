@@ -90,7 +90,7 @@ pub fn saved_sink(store: &SettingsStore) -> Result<Option<Endpoint>> {
     Ok(select_saved(&id, &render_endpoints()?).cloned())
 }
 
-fn select_saved<'a>(id: &str, endpoints: &'a [Endpoint]) -> Option<&'a Endpoint> {
+fn select_saved<'list>(id: &str, endpoints: &'list [Endpoint]) -> Option<&'list Endpoint> {
     endpoints.iter().find(|endpoint| endpoint.id == id)
 }
 

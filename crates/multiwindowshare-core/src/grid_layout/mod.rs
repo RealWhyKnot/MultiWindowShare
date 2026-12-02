@@ -15,6 +15,7 @@ pub struct SourceSize {
 }
 
 impl SourceSize {
+    #[must_use]
     pub const fn new(width: i32, height: i32) -> Self {
         Self { width, height }
     }
@@ -22,17 +23,18 @@ impl SourceSize {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Tile {
-    pub x: i32,
-    pub y: i32,
+    pub left: i32,
+    pub top: i32,
     pub width: i32,
     pub height: i32,
 }
 
 impl Tile {
-    pub const fn new(x: i32, y: i32, width: i32, height: i32) -> Self {
+    #[must_use]
+    pub const fn new(left: i32, top: i32, width: i32, height: i32) -> Self {
         Self {
-            x,
-            y,
+            left,
+            top,
             width,
             height,
         }
@@ -58,6 +60,7 @@ struct Candidate {
     score: f64,
 }
 
+#[must_use]
 pub fn compute(sources: &[SourceSize], canvas_width: i32, canvas_height: i32) -> Vec<Tile> {
     if sources.is_empty() || canvas_width <= 0 || canvas_height <= 0 {
         return Vec::new();
@@ -130,13 +133,13 @@ fn bounds(tiles: &[Tile]) -> Tile {
     let Some(first) = tiles.first() else {
         return Tile::default();
     };
-    let (mut left, mut top) = (first.x, first.y);
-    let (mut right, mut bottom) = (first.x + first.width, first.y + first.height);
+    let (mut left, mut top) = (first.left, first.top);
+    let (mut right, mut bottom) = (first.left + first.width, first.top + first.height);
     for tile in tiles.iter().skip(1) {
-        left = left.min(tile.x);
-        top = top.min(tile.y);
-        right = right.max(tile.x + tile.width);
-        bottom = bottom.max(tile.y + tile.height);
+        left = left.min(tile.left);
+        top = top.min(tile.top);
+        right = right.max(tile.left + tile.width);
+        bottom = bottom.max(tile.top + tile.height);
     }
     Tile::new(left, top, right - left, bottom - top)
 }

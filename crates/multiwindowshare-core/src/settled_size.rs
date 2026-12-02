@@ -10,6 +10,7 @@ pub struct SettledSize {
 }
 
 impl SettledSize {
+    #[must_use]
     pub fn new(settle_period: Duration) -> Self {
         Self {
             settle_period,
@@ -19,6 +20,7 @@ impl SettledSize {
         }
     }
 
+    #[must_use]
     pub fn size(&self) -> SourceSize {
         self.current
     }

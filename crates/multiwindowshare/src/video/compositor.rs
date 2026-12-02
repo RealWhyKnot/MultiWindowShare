@@ -60,7 +60,7 @@ impl Compositor {
         let points: Vec<_> = self
             .tiles
             .iter()
-            .map(|tile| (tile.x + tile.width / 2, tile.y + tile.height / 2))
+            .map(|tile| (tile.left + tile.width / 2, tile.top + tile.height / 2))
             .collect();
         // SAFETY: the owned backbuffer remains live for the readback on the render thread.
         let texture: ID3D11Texture2D = unsafe { self.swap_chain.GetBuffer(0)? };
@@ -238,8 +238,8 @@ impl Compositor {
             for (source, tile) in self.sources.iter().zip(&self.tiles) {
                 if let Some(view) = source.view() {
                     self.device.context.RSSetViewports(Some(&[D3D11_VIEWPORT {
-                        TopLeftX: tile.x.to_f32().unwrap_or_default(),
-                        TopLeftY: tile.y.to_f32().unwrap_or_default(),
+                        TopLeftX: tile.left.to_f32().unwrap_or_default(),
+                        TopLeftY: tile.top.to_f32().unwrap_or_default(),
                         Width: tile.width.to_f32().unwrap_or_default(),
                         Height: tile.height.to_f32().unwrap_or_default(),
                         MinDepth: 0.0,

@@ -99,7 +99,7 @@ impl Updater {
         let agent = Agent::config_builder()
             .tls_config(
                 TlsConfig::builder()
-                    .provider(TlsProvider::NativeTls)
+                    .provider(TlsProvider::Rustls)
                     .root_certs(RootCerts::PlatformVerifier)
                     .build(),
             )
@@ -214,7 +214,8 @@ fn releases_url(override_url: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{RELEASES_URL, releases_url};
+    use super::{Config, RELEASES_URL, Updater, releases_url};
+    use std::{net::TcpListener, path::PathBuf, thread};
 
     #[test]
     fn absent_empty_and_whitespace_release_urls_use_the_default() {
@@ -225,5 +226,27 @@ mod tests {
             releases_url(Some("http://127.0.0.1:1234/releases")),
             "http://127.0.0.1:1234/releases"
         );
+    }
+
+    #[test]
+    fn updater_agent_initializes_platform_verifier_without_panicking() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let accept_thread = thread::spawn(move || {
+            let _ = listener.accept();
+        });
+        let updater = Updater::new(Config {
+            version: "2026.12.2.0".to_owned(),
+            releases_url: format!("https://127.0.0.1:{port}/releases"),
+            data: PathBuf::new(),
+            exe: PathBuf::new(),
+            install: PathBuf::new(),
+        });
+        let result = updater
+            .agent
+            .get(&format!("https://127.0.0.1:{port}/releases"))
+            .call();
+        accept_thread.join().unwrap();
+        assert!(result.is_err());
     }
 }

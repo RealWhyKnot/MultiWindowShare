@@ -14,6 +14,7 @@ pub struct ReleaseVersion {
 }
 
 impl ReleaseVersion {
+    #[must_use]
     pub fn parse(text: Option<&str>) -> Option<Self> {
         let text = text?.trim();
         let text = text.split_once('+').map_or(text, |(version, _)| version);
@@ -41,10 +42,12 @@ impl ReleaseVersion {
         Some(Self { numbers, channel })
     }
 
+    #[must_use]
     pub fn numbers(&self) -> [i32; 4] {
         self.numbers
     }
 
+    #[must_use]
     pub fn channel(&self) -> ReleaseChannel {
         self.channel
     }

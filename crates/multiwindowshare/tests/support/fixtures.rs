@@ -141,7 +141,7 @@ pub(crate) fn title(index: u32, length: TitleLength) -> String {
     if matches!(length, TitleLength::Oversized) && index == 0 {
         "X".repeat(300)
     } else if matches!(length, TitleLength::Oversized) && index == 1 {
-        "演示窗口 — 窓の共有 — نافذة تجريبية".to_owned()
+        "演示窗口 \u{2014} 窓の共有 \u{2014} نافذة تجريبية".to_owned()
     } else {
         format!("Sample window {}", index + 1)
     }

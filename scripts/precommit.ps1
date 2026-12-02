@@ -47,8 +47,8 @@ function Get-GitLine {
     return [string[]]@($lines | Where-Object { $_ })
 }
 
-$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-Set-Location $repoRoot
+$repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+Set-Location -LiteralPath $repoRoot
 
 $shell = (Get-Process -Id $PID).Path
 $total = [System.Diagnostics.Stopwatch]::StartNew()

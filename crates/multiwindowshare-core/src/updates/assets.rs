@@ -10,9 +10,11 @@ pub struct Integrity {
 }
 
 impl Integrity {
+    #[must_use]
     pub fn sha256(&self) -> &str {
         &self.sha256
     }
+    #[must_use]
     pub fn bytes(&self) -> u64 {
         self.bytes
     }
@@ -28,12 +30,15 @@ pub enum IntegrityError {
     MissingAsset { asset_name: String },
 }
 
+#[must_use]
 pub fn setup_name(tag: &str) -> String {
     format!("MultiWindowShare-Setup-{}.exe", bare(tag))
 }
+#[must_use]
 pub fn zip_name(tag: &str) -> String {
     format!("MultiWindowShare-v{}-win-x64.zip", bare(tag))
 }
+#[must_use]
 pub fn integrity_name(tag: &str) -> String {
     format!("MultiWindowShare-v{}.integrity.tsv", bare(tag))
 }

@@ -30,7 +30,7 @@ function Get-PriorTag {
     param([string] $Ref, [string] $RepoRoot)
 
     $ErrorActionPreference = 'Continue'
-    Push-Location $RepoRoot
+    Push-Location -LiteralPath $RepoRoot
     try {
         $described = & git describe --tags --abbrev=0 $Ref 2>$null
         $found = $LASTEXITCODE -eq 0
@@ -45,7 +45,7 @@ function Get-PriorTag {
 }
 
 if (-not $RepoRoot) {
-    $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+    $RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 }
 
 $version = $Tag -replace '^v', ''

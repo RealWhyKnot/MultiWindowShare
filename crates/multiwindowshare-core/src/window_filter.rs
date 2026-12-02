@@ -11,6 +11,7 @@ pub struct WindowProperties {
     pub client_height: i32,
 }
 
+#[must_use]
 pub fn includes(window: &WindowProperties) -> bool {
     !window.is_shell
         && (window.extended_style & WS_EX_TOOLWINDOW == 0

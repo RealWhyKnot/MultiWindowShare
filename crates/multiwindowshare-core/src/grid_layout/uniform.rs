@@ -14,16 +14,16 @@ pub(super) fn uniform_grid(aspects: &[f64], columns: usize, width: i32, height: 
             let row_left = (f64::from(width) - count_as_float(in_row) * cell_width) / 2.0;
             let tile_width = cell_width.min(cell_height * aspect);
             let tile_height = tile_width / aspect;
-            let x =
+            let left_pos =
                 row_left + count_as_float(column) * cell_width + (cell_width - tile_width) / 2.0;
-            let y = count_as_float(row) * cell_height + (cell_height - tile_height) / 2.0;
-            let left = rounded_edge(x);
-            let top = rounded_edge(y);
+            let top_pos = count_as_float(row) * cell_height + (cell_height - tile_height) / 2.0;
+            let left = rounded_edge(left_pos);
+            let top = rounded_edge(top_pos);
             Tile::new(
                 left,
                 top,
-                rounded_edge(x + tile_width) - left,
-                rounded_edge(y + tile_height) - top,
+                rounded_edge(left_pos + tile_width) - left,
+                rounded_edge(top_pos + tile_height) - top,
             )
         })
         .collect()

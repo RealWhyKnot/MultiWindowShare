@@ -1,14 +1,15 @@
 use crate::process_tree::ProcessId;
 
 #[derive(Debug)]
-pub struct SetupPaths<'a> {
-    pub setup: &'a str,
-    pub staging: &'a str,
-    pub install: &'a str,
-    pub exe: &'a str,
-    pub log: &'a str,
+pub struct SetupPaths<'path> {
+    pub setup: &'path str,
+    pub staging: &'path str,
+    pub install: &'path str,
+    pub exe: &'path str,
+    pub log: &'path str,
 }
 
+#[must_use]
 pub fn run_setup(process_id: ProcessId, paths: &SetupPaths<'_>) -> String {
     let process_id = process_id.0;
     let setup = quote(paths.setup);

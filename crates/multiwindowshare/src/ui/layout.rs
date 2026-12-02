@@ -27,12 +27,12 @@ pub(super) fn position(window: WindowId, rectangle: RECT) {
     }
 }
 
-fn rectangle(x: i32, y: i32, width: i32, height: i32) -> RECT {
+fn rectangle(left: i32, top: i32, width: i32, height: i32) -> RECT {
     RECT {
-        left: x,
-        top: y,
-        right: x + width,
-        bottom: y + height,
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
     }
 }
 
@@ -42,51 +42,51 @@ pub(super) fn arrange(parent: WindowId, controls: Controls, dpi: u32, font: HFON
     };
     let width = client.right;
     let height = client.bottom;
-    let p = |value| pixels(value, dpi);
-    let inner_width = (width - p(26)).max(0);
-    let picker_height = (height - p(228)).max(0);
+    let px = |value| pixels(value, dpi);
+    let inner_width = (width - px(26)).max(0);
+    let picker_height = (height - px(228)).max(0);
     position(controls.get(ControlId::Layout), client);
     position(
         controls.get(ControlId::WindowLabel),
-        rectangle(p(13), p(10), inner_width, p(24)),
+        rectangle(px(13), px(10), inner_width, px(24)),
     );
     position(
         controls.get(ControlId::Picker),
-        rectangle(p(13), p(37), inner_width, picker_height),
+        rectangle(px(13), px(37), inner_width, picker_height),
     );
     position(
         controls.get(ControlId::SinkLabel),
-        rectangle(p(13), height - p(188), inner_width, p(24)),
+        rectangle(px(13), height - px(188), inner_width, px(24)),
     );
     position(
         controls.get(ControlId::Sink),
-        rectangle(p(13), height - p(161), inner_width, p(300)),
+        rectangle(px(13), height - px(161), inner_width, px(300)),
     );
     position(
         controls.get(ControlId::Buttons),
-        rectangle(p(13), height - p(131), inner_width, p(34)),
+        rectangle(px(13), height - px(131), inner_width, px(34)),
     );
     position(
         controls.get(ControlId::Start),
-        rectangle(inner_width - p(93), p(3), p(90), p(23)),
+        rectangle(inner_width - px(93), px(3), px(90), px(23)),
     );
     position(
         controls.get(ControlId::Resolution),
-        rectangle(inner_width - p(249), p(3), p(150), p(300)),
+        rectangle(inner_width - px(249), px(3), px(150), px(300)),
     );
-    let label_width = measure(parent, font, "Stream resolution").cx + p(7);
+    let label_width = measure(parent, font, "Stream resolution").cx + px(7);
     position(
         controls.get(ControlId::ResolutionLabel),
         rectangle(
-            (inner_width - p(255) - label_width).max(0),
-            p(8),
+            (inner_width - px(255) - label_width).max(0),
+            px(8),
             label_width,
-            p(15),
+            px(15),
         ),
     );
     position(
         controls.get(ControlId::Status),
-        rectangle(p(13), height - p(94), inner_width, p(64)),
+        rectangle(px(13), height - px(94), inner_width, px(64)),
     );
     let full = format!(
         "Version {}. Check for updates",
@@ -96,10 +96,10 @@ pub(super) fn arrange(parent: WindowId, controls: Controls, dpi: u32, font: HFON
     position(
         controls.get(ControlId::Update),
         rectangle(
-            width - p(16) - link_width,
-            height - p(30),
+            width - px(16) - link_width,
+            height - px(30),
             link_width,
-            p(20),
+            px(20),
         ),
     );
     let prefix = fit_version(parent, font, version, link_width);
@@ -118,7 +118,7 @@ pub(super) fn arrange(parent: WindowId, controls: Controls, dpi: u32, font: HFON
                     controls
                         .get(ControlId::Picker)
                         .client_rect()
-                        .map_or(0, |rectangle| (rectangle.right - p(4)).max(0)),
+                        .map_or(0, |rectangle| (rectangle.right - px(4)).max(0)),
                 )
                 .unwrap_or_default(),
             )),

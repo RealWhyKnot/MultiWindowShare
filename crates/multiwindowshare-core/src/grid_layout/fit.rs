@@ -1,5 +1,6 @@
 use super::{FittedLayout, Scoring, SourceSize, Tile, best, bounds, rounded_edge};
 
+#[must_use]
 pub fn fit(sources: &[SourceSize], box_width: i32, box_height: i32) -> FittedLayout {
     if sources.is_empty() || box_width <= 0 || box_height <= 0 {
         return FittedLayout {
@@ -25,13 +26,13 @@ pub fn fit(sources: &[SourceSize], box_width: i32, box_height: i32) -> FittedLay
         .tiles
         .iter()
         .map(|tile| {
-            let left = rounded_edge(f64::from(tile.x - bounds.x) * scale);
-            let top = rounded_edge(f64::from(tile.y - bounds.y) * scale);
+            let left = rounded_edge(f64::from(tile.left - bounds.left) * scale);
+            let top = rounded_edge(f64::from(tile.top - bounds.top) * scale);
             Tile::new(
                 left,
                 top,
-                rounded_edge(f64::from(tile.x + tile.width - bounds.x) * scale) - left,
-                rounded_edge(f64::from(tile.y + tile.height - bounds.y) * scale) - top,
+                rounded_edge(f64::from(tile.left + tile.width - bounds.left) * scale) - left,
+                rounded_edge(f64::from(tile.top + tile.height - bounds.top) * scale) - top,
             )
         })
         .collect();

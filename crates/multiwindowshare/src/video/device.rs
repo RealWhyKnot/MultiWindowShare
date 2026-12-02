@@ -50,11 +50,11 @@ impl Device {
             texture.GetDesc(&mut description);
             if description.Format
                 != windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM
-                || points.iter().any(|(x, y)| {
-                    *x < 0
-                        || *y < 0
-                        || x.cast_unsigned() >= description.Width
-                        || y.cast_unsigned() >= description.Height
+                || points.iter().any(|(px, py)| {
+                    *px < 0
+                        || *py < 0
+                        || px.cast_unsigned() >= description.Width
+                        || py.cast_unsigned() >= description.Height
                 })
             {
                 return Err(Error::from_hresult(
@@ -75,10 +75,10 @@ impl Device {
                 .Map(&staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
             let colors = points
                 .iter()
-                .map(|(x, y)| {
-                    let offset = usize::try_from(*y).unwrap_or_default()
+                .map(|(px, py)| {
+                    let offset = usize::try_from(*py).unwrap_or_default()
                         * usize::try_from(mapped.RowPitch).unwrap_or_default()
-                        + usize::try_from(*x).unwrap_or_default() * 4;
+                        + usize::try_from(*px).unwrap_or_default() * 4;
                     let pixel =
                         std::slice::from_raw_parts(mapped.pData.cast::<u8>().add(offset), 4);
                     [pixel[2], pixel[1], pixel[0], pixel[3]]

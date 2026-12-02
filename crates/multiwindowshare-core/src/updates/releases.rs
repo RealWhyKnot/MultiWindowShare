@@ -20,6 +20,7 @@ pub struct GithubRelease {
     pub assets: Vec<GithubReleaseAsset>,
 }
 
+#[must_use]
 pub fn select(releases: &[GithubRelease], current: ReleaseVersion) -> Option<&GithubRelease> {
     if current.channel() == ReleaseChannel::Dev {
         return None;

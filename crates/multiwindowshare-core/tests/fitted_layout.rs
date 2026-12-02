@@ -76,17 +76,17 @@ fn tiles_keep_aspect_stay_inside_and_never_overlap() {
         assert_eq!(fitted.width % 2, 0);
         assert_eq!(fitted.height % 2, 0);
         for (index, (tile, source)) in fitted.tiles.iter().zip(&sources).enumerate() {
-            assert!((0..=fitted.width - tile.width).contains(&tile.x));
-            assert!((0..=fitted.height - tile.height).contains(&tile.y));
+            assert!((0..=fitted.width - tile.width).contains(&tile.left));
+            assert!((0..=fitted.height - tile.height).contains(&tile.top));
             let width_at_aspect =
                 f64::from(tile.height) * f64::from(source.width) / f64::from(source.height);
             assert!((f64::from(tile.width) - width_at_aspect).abs() <= 2.0);
             for other in &fitted.tiles[index + 1..] {
                 assert!(
-                    !(tile.x < other.x + other.width
-                        && other.x < tile.x + tile.width
-                        && tile.y < other.y + other.height
-                        && other.y < tile.y + tile.height)
+                    !(tile.left < other.left + other.width
+                        && other.left < tile.left + tile.width
+                        && tile.top < other.top + other.height
+                        && other.top < tile.top + tile.height)
                 );
             }
         }

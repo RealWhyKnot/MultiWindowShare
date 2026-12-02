@@ -25,12 +25,14 @@ pub struct ProcessTree {
 }
 
 impl ProcessTree {
+    #[must_use]
     pub fn new(entries: &[ProcessEntry]) -> Self {
         Self {
             entries: entries.iter().map(|entry| (entry.id, *entry)).collect(),
         }
     }
 
+    #[must_use]
     pub fn is_ancestor(&self, ancestor: ProcessId, descendant: ProcessId) -> bool {
         let mut current = descendant;
         for _ in 0..self.entries.len() {
@@ -54,6 +56,7 @@ impl ProcessTree {
         false
     }
 
+    #[must_use]
     pub fn plan(&self, sources: &[ProcessId], self_id: ProcessId) -> AudioPlan {
         let mut seen = HashSet::with_capacity(sources.len());
         let mut candidates = Vec::with_capacity(sources.len());

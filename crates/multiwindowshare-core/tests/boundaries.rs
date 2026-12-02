@@ -98,7 +98,7 @@ fn checksum_sizes_keep_the_original_signed_64_bit_limits() {
         parse_integrity(&format!("a.exe\t{hash}\t9223372036854775807"), "a.exe")
             .unwrap()
             .bytes(),
-        9223372036854775807
+        9_223_372_036_854_775_807
     );
 }
 
@@ -150,9 +150,9 @@ fn many_windows_and_extreme_dimensions_stay_inside_the_canvas() {
             ] {
                 assert_eq!(tiles.len(), sources.len());
                 for tile in tiles {
-                    assert!(tile.x >= 0 && tile.y >= 0 && tile.width >= 0 && tile.height >= 0);
-                    assert!(i64::from(tile.x) + i64::from(tile.width) <= i64::from(width));
-                    assert!(i64::from(tile.y) + i64::from(tile.height) <= i64::from(height));
+                    assert!(tile.left >= 0 && tile.top >= 0 && tile.width >= 0 && tile.height >= 0);
+                    assert!(i64::from(tile.left) + i64::from(tile.width) <= i64::from(width));
+                    assert!(i64::from(tile.top) + i64::from(tile.height) <= i64::from(height));
                 }
             }
         }

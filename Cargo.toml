@@ -21,7 +21,7 @@ zip = { version = "9.3.0", default-features = false, features = ["deflate-flate2
 thiserror = "2.0.21"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std"] }
-ureq = { version = "3.5.1", default-features = false, features = ["native-tls"] }
+ureq = { version = "3.5.1", default-features = false, features = ["rustls", "platform-verifier"] }
 windows-core = "0.62.2"
 windows = { version = "0.62.2", features = [
     "Win32_Media_Audio", "Win32_Media_KernelStreaming", "Win32_Devices_FunctionDiscovery", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_Globalization",
@@ -46,6 +46,8 @@ unreachable_pub = "deny"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
 dbg_macro = "deny"
 todo = "deny"
 unimplemented = "deny"
@@ -61,6 +63,7 @@ fn_params_excessive_bools = "deny"
 clone_on_ref_ptr = "deny"
 redundant_clone = "deny"
 match_wildcard_for_single_variants = "deny"
+min_ident_chars = "deny"
 cast_possible_truncation = "deny"
 cast_possible_wrap = "deny"
 cast_sign_loss = "deny"

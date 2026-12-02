@@ -41,7 +41,7 @@ function Assert-Installed {
         Assert -Condition (Test-Path -LiteralPath (Join-Path $Dir $file)) -Message "installed $file in $Dir"
     }
 
-    $arp = Get-ItemProperty -Path $arpPath
+    $arp = Get-ItemProperty -LiteralPath $arpPath
     Assert -Condition ($arp.DisplayName -eq 'MultiWindowShare') -Message "DisplayName (got $($arp.DisplayName))"
     Assert -Condition ($arp.DisplayVersion -eq $Version) -Message "DisplayVersion $Version (got $($arp.DisplayVersion))"
     Assert -Condition ($arp.Publisher -eq 'RealWhyKnot') -Message "Publisher (got $($arp.Publisher))"
@@ -73,7 +73,7 @@ $first = Join-Path $root 'first'
 $second = Join-Path $root 'second'
 $standIn = Join-Path $root 'stand-in\MultiWindowShare.exe'
 
-if (Test-Path -Path $arpPath) {
+if (Test-Path -LiteralPath $arpPath) {
     throw 'refusing to run: MultiWindowShare is installed on this machine and the test would remove it'
 }
 if (Test-Path -LiteralPath $shortcut) { throw "refusing to run: $shortcut exists and the test would remove it" }
@@ -125,7 +125,7 @@ try {
 
     $code = Invoke-Exe -Path (Join-Path $second 'Uninstall.exe') -Arguments "/S _?=$second"
     Assert -Condition ("$code" -eq '0') -Message "uninstaller exit code 0 (got $code)"
-    Assert -Condition (-not (Test-Path -Path $arpPath)) -Message 'uninstall entry removed'
+    Assert -Condition (-not (Test-Path -LiteralPath $arpPath)) -Message 'uninstall entry removed'
     Assert -Condition (-not (Test-Path -LiteralPath $shortcut)) -Message 'start menu shortcut removed'
     $left = @()
     if (Test-Path -LiteralPath $second) {
@@ -139,14 +139,14 @@ try {
     Assert -Condition (Test-Path -LiteralPath $seed) -Message 'silent uninstall kept the settings folder'
 } finally {
     if ($holder -and -not $holder.HasExited) { Stop-Process -Id $holder.Id -Force; $holder.WaitForExit() }
-    if (Test-Path -Path $arpPath) {
-        $location = (Get-ItemProperty -Path $arpPath).InstallLocation
+    if (Test-Path -LiteralPath $arpPath) {
+        $location = (Get-ItemProperty -LiteralPath $arpPath).InstallLocation
         if ($location -and $location.StartsWith($root, [System.StringComparison]::OrdinalIgnoreCase)) {
             $uninstaller = Join-Path $location 'Uninstall.exe'
             if (Test-Path -LiteralPath $uninstaller) {
                 $null = Invoke-Exe -Path $uninstaller -Arguments "/S _?=$location"
             }
-            if (Test-Path -Path $arpPath) { Remove-Item -Path $arpPath -Recurse -Force }
+            if (Test-Path -LiteralPath $arpPath) { Remove-Item -LiteralPath $arpPath -Recurse -Force }
             if (Test-Path -LiteralPath $shortcut) { Remove-Item -LiteralPath $shortcut -Force }
         }
     }

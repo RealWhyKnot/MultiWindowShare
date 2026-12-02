@@ -42,19 +42,24 @@ pub(super) fn justified_rows(
         }
     }
     let mut tiles = Vec::with_capacity(aspects.len());
-    let mut y = (f64::from(height) - used) / 2.0;
+    let mut top_pos = (f64::from(height) - used) / 2.0;
     offset = 0;
     for ((count, row_aspect), row_height) in counts.iter().zip(&row_aspects).zip(&heights) {
-        let top = rounded_edge(y);
-        let tile_height = rounded_edge(y + row_height) - top;
-        let mut x = (f64::from(width) - row_aspect * row_height) / 2.0;
+        let top = rounded_edge(top_pos);
+        let tile_height = rounded_edge(top_pos + row_height) - top;
+        let mut left_pos = (f64::from(width) - row_aspect * row_height) / 2.0;
         for aspect in &aspects[offset..offset + count] {
-            let left = rounded_edge(x);
-            x += aspect * row_height;
-            tiles.push(Tile::new(left, top, rounded_edge(x) - left, tile_height));
+            let left = rounded_edge(left_pos);
+            left_pos += aspect * row_height;
+            tiles.push(Tile::new(
+                left,
+                top,
+                rounded_edge(left_pos) - left,
+                tile_height,
+            ));
         }
         offset += count;
-        y += row_height;
+        top_pos += row_height;
     }
     tiles
 }

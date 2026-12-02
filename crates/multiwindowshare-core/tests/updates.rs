@@ -147,12 +147,12 @@ fn reads_the_row_for_the_asset_from_the_checksum_file() {
         integrity.sha256(),
         "ef565542e12460ebca9d11294688efca4d091e007640cbba61128ad41cae17c5"
     );
-    assert_eq!(integrity.bytes(), 52480148);
+    assert_eq!(integrity.bytes(), 52_480_148);
     assert_eq!(
         parse_integrity(tsv, "MultiWindowShare-v2026.10.8.0-win-x64.zip")
             .unwrap()
             .bytes(),
-        53877591
+        53_877_591
     );
 }
 

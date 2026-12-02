@@ -28,11 +28,15 @@ function Invoke-RustGate {
                 if ($LASTEXITCODE -ne 0) { throw "$name failed with exit code $LASTEXITCODE" }
             }
         }
-        Invoke-GateCommand -Name 'cargo fmt' -Command { cargo fmt --check }
+        Invoke-GateCommand -Name 'cargo fmt' -Command {
+            cargo fmt --check
+            if ($LASTEXITCODE -ne 0) { throw "cargo fmt failed with exit code $LASTEXITCODE" }
+        }
         $cargoProfile = @()
         if ($Configuration -eq 'Release') { $cargoProfile = @('--release') }
         Invoke-GateCommand -Name 'warnings as errors' -Command {
             cargo clippy --workspace --all-targets --locked @cargoProfile -- -D warnings
+            if ($LASTEXITCODE -ne 0) { throw "cargo clippy failed with exit code $LASTEXITCODE" }
         }
         if (-not $SkipTests) {
             Invoke-GateCommand -Name 'tests' -Command { cargo test --workspace --all-targets --locked @cargoProfile }
@@ -50,7 +54,10 @@ function Invoke-RustGate {
             & $bash -c "set -euo pipefail; $scan | xargs -0 -r awk -f .github/lint/rust-style.awk"
             if ($LASTEXITCODE -ne 0) { throw "rust-style.awk failed with exit code $LASTEXITCODE" }
         }
-        Invoke-GateCommand -Name 'style_check.py' -Command { python -B .github/lint/style_check.py }
+        Invoke-GateCommand -Name 'style_check.py' -Command {
+            python -B .github/lint/style_check.py
+            if ($LASTEXITCODE -ne 0) { throw "style_check.py failed with exit code $LASTEXITCODE" }
+        }
     } finally {
         Pop-Location
     }

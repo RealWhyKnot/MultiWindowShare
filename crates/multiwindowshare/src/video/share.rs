@@ -183,7 +183,7 @@ impl Drop for VideoShare {
     }
 }
 
-fn receive_response<T>(receiver: &Receiver<T>) -> Result<T> {
+fn receive_response<Response>(receiver: &Receiver<Response>) -> Result<Response> {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         match receiver.try_recv() {

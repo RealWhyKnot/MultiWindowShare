@@ -195,12 +195,12 @@ fn draw_row(host: &Host, item: &DRAWITEMSTRUCT) {
         },
     );
     let bounds = item.rcItem;
-    let p = |value| super::layout::pixels(value, host.dpi.get());
+    let px = |value| super::layout::pixels(value, host.dpi.get());
     let checkbox = RECT {
-        left: bounds.left + p(8),
-        top: bounds.top + (bounds.bottom - bounds.top - p(14)) / 2,
-        right: bounds.left + p(22),
-        bottom: bounds.top + (bounds.bottom - bounds.top - p(14)) / 2 + p(14),
+        left: bounds.left + px(8),
+        top: bounds.top + (bounds.bottom - bounds.top - px(14)) / 2,
+        right: bounds.left + px(22),
+        bottom: bounds.top + (bounds.bottom - bounds.top - px(14)) / 2 + px(14),
     };
     // SAFETY: the borrowed row DC and checkbox rectangle are live; the temporary theme handle is closed after drawing.
     unsafe {
@@ -223,10 +223,10 @@ fn draw_row(host: &Host, item: &DRAWITEMSTRUCT) {
             let _ = DrawFrameControl(item.hDC, &mut checkbox, DFC_BUTTON, state);
         }
         let thumbnail = RECT {
-            left: bounds.left + p(32),
-            top: bounds.top + (bounds.bottom - bounds.top - p(54)) / 2,
-            right: bounds.left + p(128),
-            bottom: bounds.top + (bounds.bottom - bounds.top - p(54)) / 2 + p(54),
+            left: bounds.left + px(32),
+            top: bounds.top + (bounds.bottom - bounds.top - px(54)) / 2,
+            right: bounds.left + px(128),
+            bottom: bounds.top + (bounds.bottom - bounds.top - px(54)) / 2 + px(54),
         };
         if let Some(image) = &row.thumbnail {
             let info = bitmap_info(96, 54);
@@ -234,8 +234,8 @@ fn draw_row(host: &Host, item: &DRAWITEMSTRUCT) {
                 item.hDC,
                 thumbnail.left,
                 thumbnail.top,
-                p(96),
-                p(54),
+                px(96),
+                px(54),
                 0,
                 0,
                 96,
@@ -249,9 +249,9 @@ fn draw_row(host: &Host, item: &DRAWITEMSTRUCT) {
             FillRect(item.hDC, &thumbnail, GetSysColorBrush(COLOR_BTNSHADOW));
         }
         let text = RECT {
-            left: thumbnail.right + p(11),
+            left: thumbnail.right + px(11),
             top: bounds.top,
-            right: bounds.right - p(8),
+            right: bounds.right - px(8),
             bottom: bounds.bottom,
         };
         let color = COLORREF(GetSysColor(if selected {

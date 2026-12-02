@@ -366,13 +366,13 @@ fn initial_bounds(settings: &Settings, dpi: u32) -> RECT {
         );
         let width = rectangle.right - rectangle.left;
         let height = rectangle.bottom - rectangle.top;
-        let x = (GetSystemMetrics(SM_CXSCREEN) - width) / 2;
-        let y = (GetSystemMetrics(SM_CYSCREEN) - height) / 2;
+        let left = (GetSystemMetrics(SM_CXSCREEN) - width) / 2;
+        let top = (GetSystemMetrics(SM_CYSCREEN) - height) / 2;
         RECT {
-            left: x,
-            top: y,
-            right: x + width,
-            bottom: y + height,
+            left,
+            top,
+            right: left + width,
+            bottom: top + height,
         }
     }
 }

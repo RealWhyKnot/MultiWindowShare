@@ -11,14 +11,17 @@ use std::collections::VecDeque;
 fn in_bounds(tile: Tile, width: i32, height: i32) -> bool {
     tile.width >= 0
         && tile.height >= 0
-        && tile.x >= 0
-        && tile.y >= 0
-        && i64::from(tile.x) + i64::from(tile.width) <= i64::from(width)
-        && i64::from(tile.y) + i64::from(tile.height) <= i64::from(height)
+        && tile.left >= 0
+        && tile.top >= 0
+        && i64::from(tile.left) + i64::from(tile.width) <= i64::from(width)
+        && i64::from(tile.top) + i64::from(tile.height) <= i64::from(height)
 }
 
-fn separate(a: Tile, b: Tile) -> bool {
-    a.x >= b.x + b.width || b.x >= a.x + a.width || a.y >= b.y + b.height || b.y >= a.y + a.height
+fn separate(first: Tile, second: Tile) -> bool {
+    first.left >= second.left + second.width
+        || second.left >= first.left + first.width
+        || first.top >= second.top + second.height
+        || second.top >= first.top + first.height
 }
 
 proptest! {
@@ -53,7 +56,11 @@ proptest! {
                     for actual in &destination[..read_count] {
                         prop_assert_eq!(Some(*actual), expected.pop_front());
                     }
-                    prop_assert!(destination[read_count..].iter().all(|&value| value == 999.0));
+                    prop_assert!(
+                        destination[read_count..]
+                            .iter()
+                            .all(|&value| value.to_bits() == 999.0_f32.to_bits())
+                    );
                 }
                 _ => {
                     ring.discard(count);

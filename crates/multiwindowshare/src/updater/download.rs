@@ -103,7 +103,7 @@ impl Updater {
     }
 }
 
-fn asset_url<'a>(release: &'a GithubRelease, name: &str) -> Result<&'a str, UpdateError> {
+fn asset_url<'rel>(release: &'rel GithubRelease, name: &str) -> Result<&'rel str, UpdateError> {
     release
         .assets
         .iter()
