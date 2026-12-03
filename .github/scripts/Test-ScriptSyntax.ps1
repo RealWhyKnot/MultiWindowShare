@@ -20,16 +20,16 @@ foreach ($relative in $tracked) {
     if (-not (Test-Path -LiteralPath $path)) { continue }
     $parseErrors = $null
     $null = [System.Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$parseErrors)
-    foreach ($e in @($parseErrors)) {
-        if (-not $e) { continue }
-        $position = "$($e.Extent.StartLineNumber):$($e.Extent.StartColumnNumber)"
-        $null = $errors.Add("$relative (line $position): $($e.Message)")
+    foreach ($parseError in @($parseErrors)) {
+        if (-not $parseError) { continue }
+        $position = "$($parseError.Extent.StartLineNumber):$($parseError.Extent.StartColumnNumber)"
+        $null = $errors.Add("$relative (line $position): $($parseError.Message)")
     }
 }
 
 if ($errors.Count -gt 0) {
     Write-Host 'PowerShell syntax errors:'
-    foreach ($e in $errors) { Write-Host "  $e" }
+    foreach ($message in $errors) { Write-Host "  $message" }
     throw "Found $($errors.Count) PowerShell syntax error(s)."
 }
 
