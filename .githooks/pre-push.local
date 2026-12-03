@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+shopt -s inherit_errexit
+
+die() {
+  printf 'pre-push: %s\n' "$1" >&2
+  exit 1
+}
+
+zero_sha=0000000000000000000000000000000000000000
+pushed_refs=0
+gated_refs=0
+while read -r _local_ref local_sha remote_ref _remote_sha; do
+  pushed_refs=$((pushed_refs + 1))
+  if [[ ${remote_ref} != refs/tags/* ]]; then
+    gated_refs=$((gated_refs + 1))
+  elif [[ ${local_sha} != "${zero_sha}" ]]; then
+    tagged_commit=$(git rev-parse --verify --quiet "${local_sha}^{commit}") || tagged_commit=''
+    if [[ -z ${tagged_commit} ]] \
+      || ! git merge-base --is-ancestor "${tagged_commit}" refs/remotes/origin/main 2>/dev/null; then
+      gated_refs=$((gated_refs + 1))
+    fi
+  fi
+done
+if ((pushed_refs > 0 && gated_refs == 0)); then
+  printf '%s\n' 'pre-push: only tags on commits already in origin/main; skipping custom gate.'
+  exit 0
+fi
+
+pwsh_bin=''
+for candidate in pwsh pwsh.exe powershell.exe powershell; do
+  if command -v "${candidate}" >/dev/null 2>&1; then
+    pwsh_bin=${candidate}
+    break
+  fi
+done
+[[ -n ${pwsh_bin} ]] || die 'PowerShell not found.'
+command -v cargo >/dev/null 2>&1 || die 'cargo not found.'
+
+for name in Test-ScriptSyntax Test-UpdateChangelog Test-GenerateReleaseNotes; do
+  "${pwsh_bin}" -NoProfile -File ".github/scripts/${name}.ps1"
+done
+
+cargo test --workspace --all-targets --locked
+
+if [[ -f version.txt ]]; then
+  MWS_VERSION=$(tr -d '\r\n' <version.txt)
+  export MWS_VERSION
+fi
+cargo build --release --locked
+[[ -f target/x86_64-pc-windows-msvc/release/MultiWindowShare.exe ]] \
+  || die 'the release build did not produce MultiWindowShare.exe.'

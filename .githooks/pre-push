@@ -2,54 +2,53 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
+root=$(git rev-parse --show-toplevel)
+cd "${root}"
+
 die() {
-  printf '%s\n' "pre-push BLOCKED: $*" >&2
+  printf 'pre-push: %s\n' "$1" >&2
   exit 1
 }
 
-repo_root=$(git rev-parse --show-toplevel)
-cd "${repo_root}"
+lanes_script=.github/lint/pre-push-lane
+[[ -f ${lanes_script} ]] || die "${lanes_script} is missing. Run lint/Install-Lint.ps1 from the workflows repo."
+found=$(bash "${lanes_script}")
+mapfile -t lanes <<<"${found}"
+[[ ! -f .githooks/pre-push.local ]] || lanes+=(local)
 
-zero_sha=0000000000000000000000000000000000000000
-pushed_refs=0
-gated_refs=0
-while read -r _local_ref local_sha remote_ref _remote_sha; do
-  pushed_refs=$((pushed_refs + 1))
-  if [[ ${remote_ref} != refs/tags/* ]]; then
-    gated_refs=$((gated_refs + 1))
-  elif [[ ${local_sha} != "${zero_sha}" ]]; then
-    tagged_commit=$(git rev-parse --verify --quiet "${local_sha}^{commit}") || tagged_commit=''
-    if [[ -z ${tagged_commit} ]] \
-      || ! git merge-base --is-ancestor "${tagged_commit}" refs/remotes/origin/main 2>/dev/null; then
-      gated_refs=$((gated_refs + 1))
-    fi
+logs=$(mktemp -d)
+trap 'rm -rf -- "${logs}"' EXIT
+cat >"${logs}/refs"
+limit=${PRE_PUSH_TIMEOUT:-900}
+if [[ ! ${limit} =~ ^[0-9]+$ || ! ${limit} =~ [1-9] ]]; then
+  die "PRE_PUSH_TIMEOUT must be a positive whole number of seconds, not '${limit}'."
+fi
+declare -A jobs=()
+for lane in "${lanes[@]}"; do
+  [[ -n ${lane} ]] || continue
+  if [[ ${lane} == local ]]; then
+    timeout "${limit}" bash .githooks/pre-push.local "$@" <"${logs}/refs" >"${logs}/${lane}" 2>&1 &
+  else
+    timeout "${limit}" bash "${lanes_script}" "${lane}" </dev/null >"${logs}/${lane}" 2>&1 &
   fi
+  jobs[${lane}]=$!
 done
-if ((pushed_refs > 0 && gated_refs == 0)); then
-  printf '%s\n' 'pre-push: only tags on commits already in origin/main; skipping the gate.'
-  exit 0
-fi
-pwsh_bin=''
-for candidate in pwsh pwsh.exe powershell.exe powershell; do
-  if command -v "${candidate}" >/dev/null 2>&1; then
-    pwsh_bin=${candidate}
-    break
+
+failed=()
+for lane in "${lanes[@]}"; do
+  [[ -n ${lane} ]] || continue
+  status=0
+  wait "${jobs[${lane}]}" || status=$?
+  if ((status == 0)); then
+    printf 'pre-push: %s passed\n' "${lane}"
+    continue
   fi
+  failed+=("${lane}")
+  if ((status == 124)); then
+    printf 'pre-push: %s timed out after %ss:\n' "${lane}" "${limit}" >&2
+  else
+    printf 'pre-push: %s failed with exit code %d:\n' "${lane}" "${status}" >&2
+  fi
+  cat -- "${logs}/${lane}" >&2
 done
-[[ -n ${pwsh_bin} ]] || die 'PowerShell not found.'
-command -v cargo >/dev/null 2>&1 || die 'cargo not found.'
-if [[ -f version.txt ]]; then
-  MWS_VERSION=$(tr -d '\r\n' <version.txt)
-  export MWS_VERSION
-fi
-if "${pwsh_bin}" -NoProfile -ExecutionPolicy Bypass -File "${repo_root}/.github/lint/lint.ps1" -Check; then
-  cargo test --workspace --all-targets --locked
-  "${pwsh_bin}" -NoProfile -File "${repo_root}/.github/lint/Invoke-PSLint.ps1"
-  bash .github/lint/check-shell
-  cargo build --release --locked
-  [[ -f target/x86_64-pc-windows-msvc/release/MultiWindowShare.exe ]] \
-    || die 'the release build did not produce MultiWindowShare.exe.'
-  exit 0
-else
-  die 'fix the step above.'
-fi
+((${#failed[@]} == 0)) || die "${#failed[@]} lane(s) failed: ${failed[*]}"
