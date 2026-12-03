@@ -1,4 +1,4 @@
-use super::{controls::ControlId, window::Host};
+use super::{controls::ControlId, tokens, window::Host};
 use crate::native::{graphics::bitmap_info, wide};
 use windows::{
     Win32::{
@@ -82,21 +82,21 @@ pub(super) fn draw_button(host: &Host, item: &NMCUSTOMDRAW) {
                 DrawThemeBackground(theme, item.hdc, BP_PUSHBUTTON.0, state.0, &rectangle, None);
             let _ = CloseThemeData(theme);
         }
-        rectangle.left += 3;
-        rectangle.right -= 4;
+        rectangle.left += tokens::BUTTON_TEXT_LEFT_PADDING;
+        rectangle.right -= tokens::BUTTON_TEXT_RIGHT_PADDING;
         draw_text(
             item.hdc,
             &window.text(),
             rectangle,
             DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-            COLORREF(0),
+            tokens::TEXT_COLOR,
         );
         if item.uItemState.0 & CDIS_FOCUS.0 != 0 {
             let focus = RECT {
-                left: item.rc.left + 3,
-                top: item.rc.top + 3,
-                right: item.rc.right - 3,
-                bottom: item.rc.bottom - 3,
+                left: item.rc.left + tokens::BUTTON_FOCUS_INSET,
+                top: item.rc.top + tokens::BUTTON_FOCUS_INSET,
+                right: item.rc.right - tokens::BUTTON_FOCUS_INSET,
+                bottom: item.rc.bottom - tokens::BUTTON_FOCUS_INSET,
             };
             let _ = DrawFocusRect(item.hdc, &focus);
         }
@@ -118,15 +118,15 @@ fn draw_control(host: &Host, item: &DRAWITEMSTRUCT) {
     {
         let text = crate::native::WindowId::from_handle(item.hwndItem).text();
         let mut rectangle = item.rcItem;
-        rectangle.left += super::layout::pixels(3, host.dpi.get());
-        rectangle.right -= super::layout::pixels(4, host.dpi.get());
+        rectangle.left += super::layout::pixels(tokens::LABEL_TEXT_LEFT_PADDING, host.dpi.get());
+        rectangle.right -= super::layout::pixels(tokens::LABEL_TEXT_RIGHT_PADDING, host.dpi.get());
         fill(item.hDC, item.rcItem, COLOR_BTNFACE);
         draw_text(
             item.hDC,
             &text,
             rectangle,
             DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX,
-            COLORREF(0),
+            tokens::TEXT_COLOR,
         );
     } else {
         let names = if item.CtlID == u32::from(ControlId::Sink.value()) {
@@ -150,8 +150,8 @@ fn draw_control(host: &Host, item: &DRAWITEMSTRUCT) {
                 },
             );
             let mut rectangle = item.rcItem;
-            rectangle.left += 2;
-            rectangle.right -= 2;
+            rectangle.left += tokens::COMBO_ITEM_TEXT_PADDING;
+            rectangle.right -= tokens::COMBO_ITEM_TEXT_PADDING;
             // SAFETY: system colors are scalar values and do not borrow external state.
             let color = unsafe {
                 GetSysColor(if selected {
@@ -196,11 +196,13 @@ fn draw_row(host: &Host, item: &DRAWITEMSTRUCT) {
     );
     let bounds = item.rcItem;
     let px = |value| super::layout::pixels(value, host.dpi.get());
+    let checkbox_top =
+        bounds.top + (bounds.bottom - bounds.top - px(tokens::ROW_CHECKBOX_SIZE)) / 2;
     let checkbox = RECT {
-        left: bounds.left + px(8),
-        top: bounds.top + (bounds.bottom - bounds.top - px(14)) / 2,
-        right: bounds.left + px(22),
-        bottom: bounds.top + (bounds.bottom - bounds.top - px(14)) / 2 + px(14),
+        left: bounds.left + px(tokens::ROW_CHECKBOX_LEFT),
+        top: checkbox_top,
+        right: bounds.left + px(tokens::ROW_CHECKBOX_LEFT + tokens::ROW_CHECKBOX_SIZE),
+        bottom: checkbox_top + px(tokens::ROW_CHECKBOX_SIZE),
     };
     // SAFETY: the borrowed row DC and checkbox rectangle are live; the temporary theme handle is closed after drawing.
     unsafe {
@@ -222,24 +224,26 @@ fn draw_row(host: &Host, item: &DRAWITEMSTRUCT) {
             };
             let _ = DrawFrameControl(item.hDC, &mut checkbox, DFC_BUTTON, state);
         }
+        let thumbnail_top =
+            bounds.top + (bounds.bottom - bounds.top - px(tokens::ROW_THUMBNAIL_HEIGHT)) / 2;
         let thumbnail = RECT {
-            left: bounds.left + px(32),
-            top: bounds.top + (bounds.bottom - bounds.top - px(54)) / 2,
-            right: bounds.left + px(128),
-            bottom: bounds.top + (bounds.bottom - bounds.top - px(54)) / 2 + px(54),
+            left: bounds.left + px(tokens::ROW_THUMBNAIL_LEFT),
+            top: thumbnail_top,
+            right: bounds.left + px(tokens::ROW_THUMBNAIL_LEFT + tokens::ROW_THUMBNAIL_WIDTH),
+            bottom: thumbnail_top + px(tokens::ROW_THUMBNAIL_HEIGHT),
         };
         if let Some(image) = &row.thumbnail {
-            let info = bitmap_info(96, 54);
+            let info = bitmap_info(tokens::ROW_THUMBNAIL_WIDTH, tokens::ROW_THUMBNAIL_HEIGHT);
             StretchDIBits(
                 item.hDC,
                 thumbnail.left,
                 thumbnail.top,
-                px(96),
-                px(54),
+                px(tokens::ROW_THUMBNAIL_WIDTH),
+                px(tokens::ROW_THUMBNAIL_HEIGHT),
                 0,
                 0,
-                96,
-                54,
+                tokens::ROW_THUMBNAIL_WIDTH,
+                tokens::ROW_THUMBNAIL_HEIGHT,
                 Some(image.pixels.as_ptr().cast()),
                 &info,
                 DIB_RGB_COLORS,
@@ -249,9 +253,9 @@ fn draw_row(host: &Host, item: &DRAWITEMSTRUCT) {
             FillRect(item.hDC, &thumbnail, GetSysColorBrush(COLOR_BTNSHADOW));
         }
         let text = RECT {
-            left: thumbnail.right + px(11),
+            left: thumbnail.right + px(tokens::ROW_TEXT_GAP),
             top: bounds.top,
-            right: bounds.right - px(8),
+            right: bounds.right - px(tokens::ROW_TEXT_RIGHT_PADDING),
             bottom: bounds.bottom,
         };
         let color = COLORREF(GetSysColor(if selected {

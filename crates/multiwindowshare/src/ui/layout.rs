@@ -1,4 +1,7 @@
-use super::controls::{ControlId, Controls};
+use super::{
+    controls::{ControlId, Controls},
+    tokens,
+};
 use crate::native::{WindowId, wide};
 use windows::Win32::{
     Foundation::{RECT, SIZE},
@@ -43,50 +46,95 @@ pub(super) fn arrange(parent: WindowId, controls: Controls, dpi: u32, font: HFON
     let width = client.right;
     let height = client.bottom;
     let px = |value| pixels(value, dpi);
-    let inner_width = (width - px(26)).max(0);
-    let picker_height = (height - px(228)).max(0);
+    let inner_width = (width - px(tokens::WINDOW_MARGIN * 2)).max(0);
+    let picker_height = (height - px(tokens::PICKER_RESERVED_HEIGHT)).max(0);
+    let start_right_offset = tokens::START_BUTTON_WIDTH + tokens::START_BUTTON_RIGHT_INSET;
+    let resolution_right_offset =
+        start_right_offset + tokens::CONTROL_GAP + tokens::RESOLUTION_COMBO_WIDTH;
+    let resolution_label_right_offset = resolution_right_offset + tokens::CONTROL_GAP;
     position(controls.get(ControlId::Layout), client);
     position(
         controls.get(ControlId::WindowLabel),
-        rectangle(px(13), px(10), inner_width, px(24)),
+        rectangle(
+            px(tokens::WINDOW_MARGIN),
+            px(tokens::WINDOW_LABEL_TOP),
+            inner_width,
+            px(tokens::LABEL_HEIGHT),
+        ),
     );
     position(
         controls.get(ControlId::Picker),
-        rectangle(px(13), px(37), inner_width, picker_height),
+        rectangle(
+            px(tokens::WINDOW_MARGIN),
+            px(tokens::PICKER_TOP),
+            inner_width,
+            picker_height,
+        ),
     );
     position(
         controls.get(ControlId::SinkLabel),
-        rectangle(px(13), height - px(188), inner_width, px(24)),
+        rectangle(
+            px(tokens::WINDOW_MARGIN),
+            height - px(tokens::SINK_LABEL_BOTTOM_OFFSET),
+            inner_width,
+            px(tokens::LABEL_HEIGHT),
+        ),
     );
     position(
         controls.get(ControlId::Sink),
-        rectangle(px(13), height - px(161), inner_width, px(300)),
+        rectangle(
+            px(tokens::WINDOW_MARGIN),
+            height - px(tokens::SINK_BOTTOM_OFFSET),
+            inner_width,
+            px(tokens::COMBO_DROPDOWN_HEIGHT),
+        ),
     );
     position(
         controls.get(ControlId::Buttons),
-        rectangle(px(13), height - px(131), inner_width, px(34)),
+        rectangle(
+            px(tokens::WINDOW_MARGIN),
+            height - px(tokens::BUTTONS_BOTTOM_OFFSET),
+            inner_width,
+            px(tokens::BUTTONS_ROW_HEIGHT),
+        ),
     );
     position(
         controls.get(ControlId::Start),
-        rectangle(inner_width - px(93), px(3), px(90), px(23)),
+        rectangle(
+            inner_width - px(start_right_offset),
+            px(tokens::START_BUTTON_TOP),
+            px(tokens::START_BUTTON_WIDTH),
+            px(tokens::START_BUTTON_HEIGHT),
+        ),
     );
     position(
         controls.get(ControlId::Resolution),
-        rectangle(inner_width - px(249), px(3), px(150), px(300)),
+        rectangle(
+            inner_width - px(resolution_right_offset),
+            px(tokens::RESOLUTION_COMBO_TOP),
+            px(tokens::RESOLUTION_COMBO_WIDTH),
+            px(tokens::COMBO_DROPDOWN_HEIGHT),
+        ),
     );
-    let label_width = measure(parent, font, "Stream resolution").cx + px(7);
+    let label_width =
+        measure(parent, font, "Stream resolution").cx + px(tokens::RESOLUTION_LABEL_PADDING);
     position(
         controls.get(ControlId::ResolutionLabel),
         rectangle(
-            (inner_width - px(255) - label_width).max(0),
-            px(8),
+            (inner_width - px(resolution_label_right_offset) - label_width).max(0),
+            px(tokens::RESOLUTION_LABEL_TOP),
             label_width,
-            px(15),
+            px(tokens::RESOLUTION_LABEL_HEIGHT),
         ),
     );
     position(
         controls.get(ControlId::Status),
-        rectangle(px(13), height - px(94), inner_width, px(64)),
+        rectangle(
+            px(tokens::WINDOW_MARGIN),
+            height - px(tokens::STATUS_BOTTOM_OFFSET),
+            inner_width,
+            px(tokens::STATUS_HEIGHT),
+        ),
     );
     let full = format!(
         "Version {}. Check for updates",
@@ -96,10 +144,10 @@ pub(super) fn arrange(parent: WindowId, controls: Controls, dpi: u32, font: HFON
     position(
         controls.get(ControlId::Update),
         rectangle(
-            width - px(16) - link_width,
-            height - px(30),
+            width - px(tokens::UPDATE_LINK_RIGHT_INSET) - link_width,
+            height - px(tokens::UPDATE_LINK_BOTTOM_OFFSET),
             link_width,
-            px(20),
+            px(tokens::UPDATE_LINK_HEIGHT),
         ),
     );
     let prefix = fit_version(parent, font, version, link_width);
@@ -118,7 +166,9 @@ pub(super) fn arrange(parent: WindowId, controls: Controls, dpi: u32, font: HFON
                     controls
                         .get(ControlId::Picker)
                         .client_rect()
-                        .map_or(0, |rectangle| (rectangle.right - px(4)).max(0)),
+                        .map_or(0, |rectangle| {
+                            (rectangle.right - px(tokens::PICKER_COLUMN_INSET)).max(0)
+                        }),
                 )
                 .unwrap_or_default(),
             )),
@@ -167,7 +217,7 @@ fn link_measure(window: WindowId, font: HFONT, text: &str) -> i32 {
     crate::native::drawing::measure_link(window, font, text).map_or_else(
         |error| {
             tracing::debug!(%error, "Could not measure update link");
-            measure(window, font, text).cx + 10
+            measure(window, font, text).cx + tokens::LINK_MEASURE_FALLBACK_PADDING
         },
         |size| size.cx,
     )

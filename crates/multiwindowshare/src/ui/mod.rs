@@ -6,6 +6,7 @@ mod layout;
 mod painting;
 mod picker;
 mod show;
+mod tokens;
 pub mod update;
 mod updates;
 mod window;

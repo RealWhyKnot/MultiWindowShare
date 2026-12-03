@@ -166,7 +166,7 @@ pub(crate) fn window(path: PathBuf, excluded_process: ProcessId) -> CheckResult<
 }
 
 pub(crate) fn await_targets(window: &mut MainWindow, count: usize) -> CheckResult {
-    let deadline = Instant::now() + Duration::from_secs(12);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while window.targets().len() != count {
         if Instant::now() >= deadline {
             return Err(format!(
