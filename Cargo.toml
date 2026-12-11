@@ -22,8 +22,8 @@ thiserror = "2.0.21"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std"] }
 ureq = { version = "3.5.1", default-features = false, features = ["rustls", "platform-verifier"] }
-windows-core = "0.62.2"
-windows = { version = "0.62.2", features = [
+windows-core = "0.101.0"
+windows = { version = "0.101.0", features = [
     "Win32_Media_Audio", "Win32_Media_KernelStreaming", "Win32_Devices_FunctionDiscovery", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_Globalization",
     "Foundation", "Graphics_Capture", "Graphics_DirectX_Direct3D11",
     "Win32_Graphics_Direct3D_Fxc", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi_Common",

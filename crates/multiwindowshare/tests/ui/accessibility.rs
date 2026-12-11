@@ -32,7 +32,9 @@ pub(super) fn names(window: WindowId) -> Result<Vec<String>> {
         let elements = root.FindAll(TreeScope_Subtree, &automation.CreateTrueCondition()?)?;
         let mut names = Vec::new();
         for index in 0..elements.Length()? {
-            names.push(elements.GetElement(index)?.CurrentName()?.to_string());
+            names.push(String::from_utf16_lossy(
+                &elements.GetElement(index)?.CurrentName()?,
+            ));
         }
         Ok(names)
     }
