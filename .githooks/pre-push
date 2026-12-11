@@ -9,6 +9,7 @@ die() {
 
 repo_root=$(git rev-parse --show-toplevel)
 cd "${repo_root}"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 
 zero_sha=0000000000000000000000000000000000000000
 pushed_refs=0

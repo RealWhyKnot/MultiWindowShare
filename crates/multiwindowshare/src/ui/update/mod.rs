@@ -181,7 +181,7 @@ impl Session {
 
 unsafe extern "system" fn callback(
     window: HWND,
-    notification: TASKDIALOG_NOTIFICATIONS,
+    notification: u32,
     parameter: WPARAM,
     _: LPARAM,
     reference: isize,
@@ -189,7 +189,7 @@ unsafe extern "system" fn callback(
     // SAFETY: TaskDialog receives the live Session pointer and cannot call this callback after show returns.
     let session =
         unsafe { &*std::ptr::with_exposed_provenance::<Session>(reference.cast_unsigned()) };
-    match notification {
+    match TASKDIALOG_NOTIFICATIONS(notification.cast_signed()) {
         TDN_BUTTON_CLICKED if parameter.0 == 1000 && session.stage.get() == Stage::Available => {
             session.start(window);
             return S_FALSE;

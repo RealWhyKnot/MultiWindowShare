@@ -14,12 +14,12 @@ use windows::{
             Variant::VT_BLOB,
         },
     },
-    core::{Error, HRESULT, Interface, Ref, Result, implement},
+    core::{AgileReference, Error, HRESULT, Interface, Ref, Result, implement},
 };
 
 #[implement(IActivateAudioInterfaceCompletionHandler)]
 struct Completion {
-    response: SyncSender<Result<IAudioClient>>,
+    response: SyncSender<Result<AgileReference<IAudioClient>>>,
     parameters: Box<AUDIOCLIENT_ACTIVATION_PARAMS>,
 }
 
@@ -38,14 +38,15 @@ impl IActivateAudioInterfaceCompletionHandler_Impl for Completion_Impl {
                     .GetActivateResult(&mut status, &mut interface)?;
             }
             checked(status.ok(), "process loopback activation")?;
-            interface
+            let client: IAudioClient = interface
                 .ok_or_else(|| {
                     Error::new(
                         E_POINTER,
                         "process loopback activation returned no audio client",
                     )
                 })?
-                .cast()
+                .cast()?;
+            AgileReference::new(&client)
         })();
         let _ = self.response.send(result);
         Ok(())
@@ -98,5 +99,6 @@ pub(super) fn activate(process: ProcessId) -> Result<IAudioClient> {
         .map_err(|error| {
             tracing::debug!(%error, "Audio activation did not complete");
             Error::new(E_FAIL, "process loopback activation did not complete")
-        })?
+        })??
+        .resolve()
 }

@@ -9,6 +9,7 @@ die() {
 
 repo_root=$(git rev-parse --show-toplevel)
 cd "${repo_root}"
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
 pwsh_bin=''
 for candidate in pwsh pwsh.exe powershell.exe powershell; do
   if command -v "${candidate}" >/dev/null 2>&1; then
