@@ -11,7 +11,7 @@ use multiwindowshare_core::{
         setup_script::{self, SetupPaths},
     },
 };
-use std::{ffi::OsString, fs, path::PathBuf};
+use std::{ffi::OsString, fs};
 
 #[test]
 fn portable_apply_extracts_only_the_executable_swaps_it_and_plans_relaunch() {
@@ -70,9 +70,14 @@ fn installed_copy_writes_the_core_apply_script_without_launching_setup() {
     );
     assert_eq!(
         fs::read_to_string(updater.staging().join("apply.ps1")).unwrap(),
-        expected
+        format!("\u{feff}{expected}")
     );
-    assert_eq!(launch.program, PathBuf::from("powershell.exe"));
+    let root = std::env::var_os("SystemRoot").unwrap();
+    assert!(
+        launch.program.is_file() && launch.program.starts_with(root),
+        "{}",
+        launch.program.display()
+    );
     let arguments: Vec<_> = [
         "-NoProfile",
         "-ExecutionPolicy",

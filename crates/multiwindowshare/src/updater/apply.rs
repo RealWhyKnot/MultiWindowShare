@@ -97,21 +97,19 @@ impl Updater {
         let staging = self.staging();
         fs::create_dir_all(&staging)?;
         let script = staging.join("apply.ps1");
-        fs::write(
-            &script,
-            setup_script::run_setup(
-                ProcessId(std::process::id()),
-                &SetupPaths {
-                    setup: &downloaded.to_string_lossy(),
-                    staging: &staging.to_string_lossy(),
-                    install: &self.config.install.to_string_lossy(),
-                    exe: &self.config.exe.to_string_lossy(),
-                    log: &self.config.data.join("update.log").to_string_lossy(),
-                },
-            ),
-        )?;
+        let body = setup_script::run_setup(
+            ProcessId(std::process::id()),
+            &SetupPaths {
+                setup: &downloaded.to_string_lossy(),
+                staging: &staging.to_string_lossy(),
+                install: &self.config.install.to_string_lossy(),
+                exe: &self.config.exe.to_string_lossy(),
+                log: &self.config.data.join("update.log").to_string_lossy(),
+            },
+        );
+        fs::write(&script, format!("\u{feff}{body}"))?;
         Ok(Launch {
-            program: "powershell.exe".into(),
+            program: windows_powershell(),
             arguments: [
                 "-NoProfile",
                 "-ExecutionPolicy",
@@ -128,6 +126,13 @@ impl Updater {
             flags: CREATE_NO_WINDOW.0,
         })
     }
+}
+
+fn windows_powershell() -> PathBuf {
+    std::env::var_os("SystemRoot")
+        .map(|root| PathBuf::from(root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| PathBuf::from("powershell.exe"))
 }
 
 fn move_file(source: &Path, destination: &Path) -> io::Result<()> {
