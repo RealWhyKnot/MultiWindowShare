@@ -192,9 +192,7 @@ fn receive_response<Response>(receiver: &Receiver<Response>) -> Result<Response>
             Err(TryRecvError::Empty) => {}
         }
         if Instant::now() >= deadline {
-            return Err(Error::from_hresult(windows::core::HRESULT::from_win32(
-                ERROR_TIMEOUT.0,
-            )));
+            return Err(Error::from_hresult(ERROR_TIMEOUT.to_hresult()));
         }
         pump();
     }
