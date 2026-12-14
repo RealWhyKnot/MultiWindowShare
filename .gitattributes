@@ -6,8 +6,6 @@
 *.bash text eol=lf
 *.sh.tpl text eol=lf
 *.bash.tpl text eol=lf
-.githooks/* text eol=lf
 .shellcheckrc text eol=lf
 .editorconfig text eol=lf
 *.awk text eol=lf
-.github/lint/vendored-paths.txt text eol=lf

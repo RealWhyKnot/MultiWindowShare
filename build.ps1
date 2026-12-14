@@ -1,4 +1,5 @@
 #!/usr/bin/env pwsh
+#Requires -Version 7.6
 [CmdletBinding()]
 param(
     [string] $Version = '',
@@ -24,13 +25,13 @@ function Get-NumericVersion {
 }
 
 Set-Location -LiteralPath $PSScriptRoot
-Import-Module -Name (Join-Path $PSScriptRoot '.github/lint/RustGate.psm1')
+Import-Module -Name (Join-Path $PSScriptRoot 'scripts/RustGate.psm1')
 $hooksPath = & { $ErrorActionPreference = 'Continue'; git config --get core.hooksPath 2>$null }
 if ($LASTEXITCODE -notin @(0, 1)) { throw "git config failed ($LASTEXITCODE)" }
-if ($hooksPath -ne '.githooks') {
-    git config core.hooksPath '.githooks'
+if ($hooksPath -ne 'D:/Github/_tests/_hooks') {
+    git config core.hooksPath 'D:/Github/_tests/_hooks'
     if ($LASTEXITCODE -ne 0) { throw "git config failed ($LASTEXITCODE)" }
-    Write-Host 'Activated .githooks/ via core.hooksPath'
+    Write-Host 'Activated central hooks via core.hooksPath'
 }
 if ([string]::IsNullOrWhiteSpace($Version)) {
     $today = Get-Date -Format 'yyyy.M.d'

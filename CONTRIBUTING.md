@@ -17,10 +17,9 @@ By contributing, you agree that your contribution may be distributed under GPL-3
 ## Before you open a PR
 
     ./build.ps1
-    ./.github/lint/lint.ps1 -Check
     ./test.ps1
 
-`build.ps1` also activates `.githooks/`, which stamps commit subjects with the build version and
+`build.ps1` also activates the central hooks, which stamp commit subjects with the build version and
 runs lint, build, tests and a release build before each commit. The pre-push hook runs the lint,
 tests and release build again, plus the PowerShell and shell linters. `./test.ps1 -EndToEnd` also
 builds two versions of the portable exe and checks that the older one updates itself to the newer.

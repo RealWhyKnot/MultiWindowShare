@@ -4,9 +4,9 @@ Releases are cut from a local checkout. There are no GitHub Actions workflows in
 
 ## Checks on every commit
 
-`.githooks/pre-commit` runs `scripts/precommit.ps1`: script syntax and tests, `cargo fmt --check`, clippy with warnings as errors, the Rust tests and style checks, and a release build. It blocks the commit and names the failing step. Commits that stage only `*.md`, `LICENSE`, `.gitignore` or `.gitattributes` skip the build checks.
+The central `pre-commit` hook runs `scripts/precommit.ps1`: script syntax and tests, `cargo fmt --check`, clippy with warnings as errors, the Rust tests and style checks, and a release build. It blocks the commit and names the failing step. Commits that stage only `*.md`, `LICENSE`, `.gitignore` or `.gitattributes` skip the build checks.
 
-`build.ps1` activates `.githooks/` through `core.hooksPath`. The `commit-msg` and `prepare-commit-msg` hooks stamp and validate commit subjects.
+`build.ps1` activates the central hooks through `core.hooksPath`. The `commit-msg` and `prepare-commit-msg` hooks stamp and validate commit subjects.
 
 ## Stable release
 

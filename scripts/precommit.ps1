@@ -1,4 +1,5 @@
 #!/usr/bin/env pwsh
+#Requires -Version 7.6
 [CmdletBinding()]
 param(
     [switch] $All
@@ -77,8 +78,9 @@ if ($docsOnly) {
 
 try {
     Invoke-Step -Name 'lint (script checks, format, warnings as errors)' -Command {
-        $lint = Join-Path $repoRoot '.github/lint/lint.ps1'
-        & $shell -NoProfile -ExecutionPolicy Bypass -File $lint -Check -ChangedOnly
+        $lintDir = if ($env:LINT_DIR) { $env:LINT_DIR } else { 'D:/Github/_tests/_lint' }
+        $lint = Join-Path $lintDir 'repos/MultiWindowShare/lint.ps1'
+        & $shell -NoProfile -ExecutionPolicy Bypass -File $lint -Check -ChangedOnly -RepoRoot $repoRoot
     }
 
     Invoke-Step -Name 'build and tests' -Command {

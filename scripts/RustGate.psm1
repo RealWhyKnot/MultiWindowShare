@@ -18,7 +18,8 @@ function Invoke-RustGate {
         [ValidateSet('Debug', 'Release')][string] $Configuration = 'Debug',
         [switch] $SkipTests
     )
-    $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+    $root = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+    $lintDir = if ($env:LINT_DIR) { $env:LINT_DIR } else { 'D:/Github/_tests/_lint' }
     $shell = (Get-Process -Id $PID).Path
     Push-Location -LiteralPath $root
     try {
@@ -51,11 +52,14 @@ function Invoke-RustGate {
             }
             if (-not $folder) { throw 'Git Bash was not found.' }
             $scan = 'git ls-files -z --others --cached --exclude-standard -- ''*.rs'''
-            & $bash -c "set -euo pipefail; $scan | xargs -0 -r awk -f .github/lint/rust-style.awk"
+            $lintUnix = $lintDir -replace '\\', '/'
+            $awk = "$lintUnix/rust-style.awk"
+            $shared = "$lintUnix/vendored-paths.txt"
+            & $bash -c "set -euo pipefail; $scan | xargs -0 -r awk -v shared_list='$shared' -f '$awk'"
             if ($LASTEXITCODE -ne 0) { throw "rust-style.awk failed with exit code $LASTEXITCODE" }
         }
         Invoke-GateCommand -Name 'style_check.py' -Command {
-            python -B .github/lint/style_check.py
+            python -B "$lintDir/style_check.py"
             if ($LASTEXITCODE -ne 0) { throw "style_check.py failed with exit code $LASTEXITCODE" }
         }
     } finally {
