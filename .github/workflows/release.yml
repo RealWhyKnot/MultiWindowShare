@@ -1,0 +1,181 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to publish (vYYYY.M.D.N or vYYYY.M.D.N-beta)
+        required: true
+        type: string
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate ${{ inputs.tag || github.ref_name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Resolve tag
+        id: tag
+        uses: RealWhyKnot/workflows/resolve-tag@1d8ceb256af80567a6d3442c8dcd0a52d87ca9e6
+        with:
+          tag: ${{ inputs.tag || github.ref_name }}
+          tag-pattern: '^v\d{4}\.\d+\.\d+\.\d+(-beta)?$'
+
+      - name: Check the day's sequence
+        uses: RealWhyKnot/workflows/version-sequence@1d8ceb256af80567a6d3442c8dcd0a52d87ca9e6
+        with:
+          tag: ${{ steps.tag.outputs.tag }}
+
+  release:
+    name: Build and publish ${{ needs.validate.outputs.tag }}
+    runs-on: windows-latest
+    timeout-minutes: 90
+    needs: validate
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          fetch-tags: true
+          ref: ${{ needs.validate.outputs.tag }}
+
+      - name: Toolchain
+        uses: RealWhyKnot/workflows/setup-rust@1d8ceb256af80567a6d3442c8dcd0a52d87ca9e6
+        with:
+          cache: "false"
+
+      - name: Set up NSIS
+        uses: RealWhyKnot/workflows/setup-nsis@1d8ceb256af80567a6d3442c8dcd0a52d87ca9e6
+
+      - name: Build the setup, portable zip, and integrity manifest
+        id: build
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.validate.outputs.version }}
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          $global:LASTEXITCODE = 0
+          & ./build.ps1 -Version $env:VERSION -Release -SkipChecks
+          if ($LASTEXITCODE -ne 0) { throw "build.ps1 failed ($LASTEXITCODE)" }
+          $releaseDir = Join-Path $PWD 'release'
+          $setup = Get-Item -LiteralPath (Join-Path $releaseDir "MultiWindowShare-Setup-$($env:VERSION).exe")
+          $zip = Get-Item -LiteralPath (Join-Path $releaseDir "MultiWindowShare-v$($env:VERSION)-win-x64.zip")
+          $integrity = Join-Path $releaseDir "MultiWindowShare-$($env:TAG).integrity.tsv"
+          $manifestLines = @(
+            "name`tsha256`tbytes"
+            foreach ($asset in @($setup, $zip)) {
+              $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $asset.FullName).Hash.ToLowerInvariant()
+              "$($asset.Name)`t$hash`t$($asset.Length)"
+            }
+          )
+          [IO.File]::WriteAllText($integrity, (($manifestLines -join "`r`n") + "`r`n"), (New-Object System.Text.UTF8Encoding($false)))
+          $lines = @(
+            "setup=$($setup.FullName)"
+            "zip=$($zip.FullName)"
+            "integrity=$integrity"
+          )
+          foreach ($line in $lines) {
+            $path = $line.Substring($line.IndexOf('=') + 1)
+            if (-not (Test-Path -LiteralPath $path)) { throw "build step did not write $path" }
+          }
+          [IO.File]::AppendAllText($env:GITHUB_OUTPUT, (($lines -join "`n") + "`n"))
+
+      - name: Checksums
+        id: checksums
+        uses: RealWhyKnot/workflows/checksums@1d8ceb256af80567a6d3442c8dcd0a52d87ca9e6
+        with:
+          archives: |
+            ${{ steps.build.outputs.setup }}
+            ${{ steps.build.outputs.zip }}
+          manifest: "false"
+          sidecar: "true"
+
+      - name: Build release notes
+        id: notes
+        uses: RealWhyKnot/workflows/release-notes@1d8ceb256af80567a6d3442c8dcd0a52d87ca9e6
+        with:
+          tag: ${{ needs.validate.outputs.tag }}
+          title: MultiWindowShare ${{ needs.validate.outputs.tag }}
+          extra: ${{ steps.checksums.outputs.table }}
+
+      - name: Publish
+        uses: RealWhyKnot/workflows/publish-release@1d8ceb256af80567a6d3442c8dcd0a52d87ca9e6
+        with:
+          tag: ${{ needs.validate.outputs.tag }}
+          title: MultiWindowShare ${{ needs.validate.outputs.tag }}
+          notes-file: ${{ steps.notes.outputs.file }}
+          prerelease: ${{ needs.validate.outputs.prerelease }}
+          draft-first: "true"
+          assets: |
+            ${{ steps.build.outputs.setup }}
+            ${{ steps.build.outputs.zip }}
+            ${{ steps.build.outputs.integrity }}
+            ${{ steps.checksums.outputs.sidecars }}
+
+  changelog:
+    name: Promote the changelog for ${{ needs.validate.outputs.tag }}
+    if: needs.validate.outputs.prerelease != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [validate, release]
+    permissions:
+      contents: write
+    concurrency:
+      group: changelog-append
+      cancel-in-progress: false
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Promote Unreleased
+        shell: pwsh
+        env:
+          TAG_NAME: ${{ needs.validate.outputs.tag }}
+        run: |
+          $global:LASTEXITCODE = 0
+          ./.github/scripts/Update-Changelog.ps1 -Mode Promote -Version $env:TAG_NAME
+          if ($LASTEXITCODE -ne 0) { throw "Update-Changelog failed ($LASTEXITCODE)" }
+
+      - name: Commit the changelog
+        uses: RealWhyKnot/workflows/commit-on-branch@1d8ceb256af80567a6d3442c8dcd0a52d87ca9e6
+        with:
+          paths: CHANGELOG.md
+          headline: "docs(changelog): promote ${{ needs.validate.outputs.tag }} [skip changelog]"
+          branch: main

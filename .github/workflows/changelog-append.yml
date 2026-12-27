@@ -1,0 +1,34 @@
+name: Changelog append
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "CHANGELOG.md"
+      - "LICENSE"
+      - ".gitignore"
+      - ".gitattributes"
+      - ".editorconfig"
+  workflow_dispatch:
+    inputs:
+      range:
+        description: "Override commit range, for example abc123..def456."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: changelog-append
+  cancel-in-progress: false
+
+jobs:
+  append:
+    if: ${{ github.event_name == 'workflow_dispatch' || (github.actor != 'github-actions[bot]' && !contains(github.event.head_commit.message, '[skip changelog]')) }}
+    permissions:
+      contents: write
+    uses: RealWhyKnot/workflows/.github/workflows/changelog-append.yml@1d8ceb256af80567a6d3442c8dcd0a52d87ca9e6
+    with:
+      range: ${{ inputs.range }}
+      script: ./.github/scripts/Update-Changelog.ps1

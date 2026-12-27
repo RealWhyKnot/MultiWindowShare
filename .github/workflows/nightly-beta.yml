@@ -1,0 +1,24 @@
+name: Nightly beta
+
+on:
+  schedule:
+    - cron: "45 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    permissions:
+      contents: write
+    uses: RealWhyKnot/workflows/.github/workflows/nightly-beta.yml@1d8ceb256af80567a6d3442c8dcd0a52d87ca9e6
+
+  release:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
