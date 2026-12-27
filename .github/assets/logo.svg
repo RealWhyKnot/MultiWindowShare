@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">MultiWindowShare</title>
+  <defs>
+    <linearGradient id="plate" x2=".25" y2="1">
+      <stop stop-color="#363e4a"/>
+      <stop offset="1" stop-color="#14181e"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2=".25" y2="1">
+      <stop stop-color="#ffda96"/>
+      <stop offset="1" stop-color="#ffad4c"/>
+    </linearGradient>
+    <path id="panes" d="M10 19a9 9 0 0 1 9-9h8a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H12a2 2 0 0 1-2-2ZM10 37a2 2 0 0 1 2-2h15a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2h-8a9 9 0 0 1-9-9ZM35 37a2 2 0 0 1 2-2h15a2 2 0 0 1 2 2v8a9 9 0 0 1-9 9h-8a2 2 0 0 1-2-2Z"/>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="15" fill="url(#plate)" stroke="#464e59"/>
+  <use href="#panes" y="1.5" fill="#ab5d21"/>
+  <use href="#panes" fill="url(#amber)"/>
+  <path d="M38 26 52 12M39 12h13v13" fill="none" stroke="#fff4db" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

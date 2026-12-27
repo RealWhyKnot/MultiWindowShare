@@ -1,0 +1,10 @@
+.vscode/
+/build/
+artifacts/
+/release/
+/stage/
+/.local/
+/*.log
+/*.tmp
+version.txt
+/target/
