@@ -2,6 +2,7 @@ pub mod audio_mix;
 pub mod cancel_sync;
 pub mod discord_picker;
 pub mod grid_layout;
+pub mod hdr;
 pub mod mixer;
 pub mod process_tree;
 pub mod resampler;

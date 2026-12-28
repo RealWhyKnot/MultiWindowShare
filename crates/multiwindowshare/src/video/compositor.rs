@@ -19,6 +19,15 @@ use windows::{
     core::{Error, Interface, Result},
 };
 
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct TileColorConstants {
+    is_hdr: f32,
+    sdr_white_scale: f32,
+    peak_ratio: f32,
+    pad: f32,
+}
+
 pub struct Compositor {
     device: Device,
     sources: Vec<Capture>,
@@ -27,6 +36,7 @@ pub struct Compositor {
     vertex_shader: ID3D11VertexShader,
     pixel_shader: ID3D11PixelShader,
     sampler: ID3D11SamplerState,
+    tile_constants: ID3D11Buffer,
     frame_ready: HANDLE,
     canvas: SourceSize,
     stream_box: SourceSize,
@@ -36,6 +46,7 @@ pub struct Compositor {
     tiles: Vec<Tile>,
     settled: SettledSize,
     started: Instant,
+    last_render: Instant,
     is_layout_stale: bool,
 }
 
@@ -128,6 +139,21 @@ impl Compositor {
                 },
                 Some(&mut sampler),
             )?;
+            let mut tile_constants = None;
+            device.device.CreateBuffer(
+                &D3D11_BUFFER_DESC {
+                    ByteWidth: u32::try_from(std::mem::size_of::<TileColorConstants>())
+                        .unwrap_or(16),
+                    Usage: D3D11_USAGE_DYNAMIC,
+                    BindFlags: D3D11_BIND_CONSTANT_BUFFER.0.cast_unsigned(),
+                    CPUAccessFlags: D3D11_CPU_ACCESS_WRITE.0.cast_unsigned(),
+                    MiscFlags: 0,
+                    StructureByteStride: 0,
+                },
+                None,
+                Some(&mut tile_constants),
+            )?;
+            let now = Instant::now();
             Ok(Self {
                 device,
                 sources: Vec::new(),
@@ -136,6 +162,7 @@ impl Compositor {
                 vertex_shader: vertex_shader.ok_or_else(|| Error::from_hresult(E_POINTER))?,
                 pixel_shader: pixel_shader.ok_or_else(|| Error::from_hresult(E_POINTER))?,
                 sampler: sampler.ok_or_else(|| Error::from_hresult(E_POINTER))?,
+                tile_constants: tile_constants.ok_or_else(|| Error::from_hresult(E_POINTER))?,
                 frame_ready: chain2.GetFrameLatencyWaitableObject(),
                 canvas: stream_box,
                 stream_box,
@@ -144,7 +171,8 @@ impl Compositor {
                 fitted_tiles: Vec::new(),
                 tiles: Vec::new(),
                 settled: SettledSize::new(Duration::from_millis(300)),
-                started: Instant::now(),
+                started: now,
+                last_render: now,
                 is_layout_stale: true,
             })
         }
@@ -216,11 +244,13 @@ impl Compositor {
             }
         }
         self.update_layout()?;
+        let dt_seconds = self.last_render.elapsed().as_secs_f32();
+        self.last_render = Instant::now();
         let target = self
             .render_target
             .as_ref()
             .ok_or_else(|| Error::from_hresult(E_POINTER))?;
-        // SAFETY: every shader/view belongs to this device; immutable capture copies and viewports remain live through drawing.
+        // SAFETY: every shader/view/buffer belongs to this device; mapped constant memory is written within bounds before unmap.
         unsafe {
             self.device
                 .context
@@ -236,8 +266,31 @@ impl Compositor {
             self.device
                 .context
                 .PSSetSamplers(0, Some(&[Some(self.sampler.clone())]));
-            for (source, tile) in self.sources.iter().zip(&self.tiles) {
+            self.device
+                .context
+                .PSSetConstantBuffers(0, Some(&[Some(self.tile_constants.clone())]));
+            for (source, tile) in self.sources.iter_mut().zip(&self.tiles) {
+                let hdr = source.hdr_meta();
+                let peak_ratio = source.smoothed_peak_ratio(dt_seconds);
                 if let Some(view) = source.view() {
+                    let constants = TileColorConstants {
+                        is_hdr: if hdr.is_hdr { 1.0 } else { 0.0 },
+                        sdr_white_scale: hdr.sdr_white_scale(),
+                        peak_ratio,
+                        pad: 0.0,
+                    };
+                    let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+                    self.device.context.Map(
+                        &self.tile_constants,
+                        0,
+                        D3D11_MAP_WRITE_DISCARD,
+                        0,
+                        Some(&mut mapped),
+                    )?;
+                    if !mapped.pData.is_null() {
+                        mapped.pData.cast::<TileColorConstants>().write(constants);
+                    }
+                    self.device.context.Unmap(&self.tile_constants, 0);
                     self.device.context.RSSetViewports(Some(&[D3D11_VIEWPORT {
                         TopLeftX: tile.left.to_f32().unwrap_or_default(),
                         TopLeftY: tile.top.to_f32().unwrap_or_default(),
@@ -253,6 +306,7 @@ impl Compositor {
                 }
             }
             self.device.context.PSSetShaderResources(0, Some(&[None]));
+            self.device.context.PSSetConstantBuffers(0, Some(&[None]));
             self.swap_chain.Present(1, DXGI_PRESENT(0)).ok()?;
         }
         Ok(closed)
