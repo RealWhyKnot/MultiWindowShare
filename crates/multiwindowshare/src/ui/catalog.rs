@@ -26,6 +26,10 @@ impl Catalog {
         })
     }
 
+    pub(super) fn set_paused(&self, paused: bool) {
+        self.previews.set_paused(paused);
+    }
+
     pub(super) fn tick(&mut self, studio: &mut super::Studio, ui: &mut pageframe::Ui<'_>) {
         if studio.scan_devices && self.devices.is_none() {
             studio.scan_devices = false;

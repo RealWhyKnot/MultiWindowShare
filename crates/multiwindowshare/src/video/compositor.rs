@@ -73,7 +73,8 @@ impl Compositor {
         let device = Device::new()?;
         // SAFETY: the live HWND and device are borrowed while each API creates its owned COM resource from initialized descriptors.
         unsafe {
-            let factory: IDXGIFactory2 = CreateDXGIFactory1()?;
+            let dxgi_device: IDXGIDevice = device.device.cast()?;
+            let factory: IDXGIFactory2 = dxgi_device.GetAdapter()?.GetParent()?;
             let description = DXGI_SWAP_CHAIN_DESC1 {
                 Width: stream_box.width.cast_unsigned(),
                 Height: stream_box.height.cast_unsigned(),

@@ -33,6 +33,7 @@ struct Session {
     commands: Sender<Command>,
     updates: Receiver<Update>,
     thread: JoinHandle<()>,
+    closed_emitted: bool,
 }
 
 impl VideoShare {
@@ -88,6 +89,7 @@ impl ShareBackend for VideoShare {
             commands,
             updates: update_receiver,
             thread,
+            closed_emitted: false,
         });
         self.canvas = canvas;
         match receive_response(&response).and_then(|result| result) {
@@ -146,7 +148,7 @@ impl ShareBackend for VideoShare {
         self.canvas
     }
     fn poll(&mut self) -> Option<ShareEvent> {
-        if let Some(session) = &self.session {
+        if let Some(session) = &mut self.session {
             while let Ok(update) = session.updates.try_recv() {
                 match update {
                     Update::Canvas(canvas) => {
@@ -157,20 +159,24 @@ impl ShareBackend for VideoShare {
                     Update::SourceClosed(window) => {
                         self.events.push_back(ShareEvent::SourceClosed(window))
                     }
-                    Update::Failed(error) => self.events.push_back(ShareEvent::Closed(Some(error))),
+                    Update::Failed(error) => {
+                        if !session.closed_emitted {
+                            session.closed_emitted = true;
+                            self.events.push_back(ShareEvent::Closed(Some(error)));
+                        }
+                    }
                 }
             }
-            if session.output.is_closed() {
-                self.events.push_back(ShareEvent::Closed(None));
-            } else if session.thread.is_finished()
-                && !self
-                    .events
-                    .iter()
-                    .any(|event| matches!(event, ShareEvent::Closed(_)))
-            {
-                self.events.push_back(ShareEvent::Closed(Some(
-                    "Rendering stopped: Capture thread stopped unexpectedly".to_owned(),
-                )));
+            if !session.closed_emitted {
+                if session.output.is_closed() {
+                    session.closed_emitted = true;
+                    self.events.push_back(ShareEvent::Closed(None));
+                } else if session.thread.is_finished() {
+                    session.closed_emitted = true;
+                    self.events.push_back(ShareEvent::Closed(Some(
+                        "Rendering stopped: Capture thread stopped unexpectedly".to_owned(),
+                    )));
+                }
             }
         }
         self.events.pop_front()

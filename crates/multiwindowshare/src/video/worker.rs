@@ -59,8 +59,7 @@ struct Renderer {
 
 pub(super) fn run(start: Start) {
     let initialized = (|| -> Result<_> {
-        let desktop = Desktop::open(&start.desktop)?;
-        desktop.attach()?;
+        let desktop = Desktop::attach_if_needed(&start.desktop)?;
         let apartment = Apartment::new()?;
         let compositor = Compositor::new(start.window, start.canvas)?;
         Ok((desktop, apartment, compositor))

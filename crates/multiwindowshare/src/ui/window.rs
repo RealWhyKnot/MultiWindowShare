@@ -185,6 +185,9 @@ impl ApplicationHandler for Desktop {
         if now >= self.next {
             self.next = now + Duration::from_millis(50);
             if let Some((&id, view)) = self.shell.windows.iter_mut().next() {
+                self.runtime
+                    .catalog
+                    .set_paused(view.window.is_minimized() == Some(true));
                 let page = view.downcast_doc_mut::<Page<Studio>>();
                 page.update(|studio, ui| self.runtime.poll(studio, ui));
                 if let Some(launch) = page.state_mut().take_application() {

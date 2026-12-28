@@ -2,7 +2,11 @@ use windows::{
     Graphics::DirectX::Direct3D11::IDirect3DDevice,
     Win32::{
         Foundation::{E_POINTER, HMODULE},
-        Graphics::{Direct3D::D3D_DRIVER_TYPE_HARDWARE, Direct3D11::*, Dxgi::IDXGIDevice},
+        Graphics::{
+            Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP},
+            Direct3D11::*,
+            Dxgi::IDXGIDevice,
+        },
         System::WinRT::{
             Direct3D11::CreateDirect3D11DeviceFromDXGIDevice, RO_INIT_MULTITHREADED, RoInitialize,
             RoUninitialize,
@@ -93,7 +97,7 @@ impl Device {
         let mut context = None;
         // SAFETY: D3D writes owned COM interfaces into initialized outputs; only this render thread uses its context.
         unsafe {
-            D3D11CreateDevice(
+            if let Err(hardware_error) = D3D11CreateDevice(
                 None,
                 D3D_DRIVER_TYPE_HARDWARE,
                 HMODULE::default(),
@@ -103,7 +107,23 @@ impl Device {
                 Some(&mut device),
                 None,
                 Some(&mut context),
-            )?;
+            ) {
+                tracing::warn!(
+                    %hardware_error,
+                    "Hardware D3D11 unavailable; falling back to software WARP adapter"
+                );
+                D3D11CreateDevice(
+                    None,
+                    D3D_DRIVER_TYPE_WARP,
+                    HMODULE::default(),
+                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                    None,
+                    D3D11_SDK_VERSION,
+                    Some(&mut device),
+                    None,
+                    Some(&mut context),
+                )?;
+            }
             let device = device.ok_or_else(|| Error::from_hresult(E_POINTER))?;
             let context = context.ok_or_else(|| Error::from_hresult(E_POINTER))?;
             let multithread: ID3D11Multithread = device.cast()?;

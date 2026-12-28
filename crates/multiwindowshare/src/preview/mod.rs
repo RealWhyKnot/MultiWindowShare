@@ -14,8 +14,9 @@ use std::{
         mpsc::{self, Receiver},
     },
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
+use windows::{Win32::Foundation::E_FAIL, core::Error};
 
 pub const WIDTH: i32 = 96;
 pub const HEIGHT: i32 = 54;
@@ -34,9 +35,23 @@ pub struct Sweep {
     pub thumbnails: HashMap<WindowId, Thumbnail>,
 }
 
+struct WakeState {
+    is_stopped: bool,
+    is_paused: bool,
+}
+
 struct Wake {
-    is_stopped: Mutex<bool>,
+    state: Mutex<WakeState>,
     changed: Condvar,
+}
+
+impl Wake {
+    fn is_stopped(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_stopped
+    }
 }
 
 pub struct PreviewWorker {
@@ -49,32 +64,45 @@ impl PreviewWorker {
     pub fn start(excluded: ProcessId) -> Result<Self, crate::AppError> {
         let desktop_name = Desktop::current_name()?;
         let (sender, receiver) = mpsc::sync_channel(1);
+        let (ready_tx, ready_rx) = mpsc::sync_channel::<windows::core::Result<()>>(1);
         let wake = Arc::new(Wake {
-            is_stopped: Mutex::new(false),
+            state: Mutex::new(WakeState {
+                is_stopped: false,
+                is_paused: false,
+            }),
             changed: Condvar::new(),
         });
         let worker_wake = Arc::clone(&wake);
         let thread = thread::Builder::new()
             .name("preview-capture".to_owned())
             .spawn(move || {
-                let desktop = match Desktop::open(&desktop_name).and_then(|desktop| {
-                    desktop.attach()?;
-                    Ok(desktop)
-                }) {
-                    Ok(desktop) => desktop,
+                let desktop = match Desktop::attach_if_needed(&desktop_name) {
+                    Ok(desktop) => {
+                        let _ = ready_tx.send(Ok(()));
+                        desktop
+                    }
                     Err(error) => {
                         tracing::debug!(%error, "Could not open preview desktop");
+                        let _ = ready_tx.send(Err(error));
                         return;
                     }
                 };
                 let mut scratch: Option<Surface> = None;
                 loop {
-                    if *worker_wake
-                        .is_stopped
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
                     {
-                        break;
+                        let guard = worker_wake
+                            .changed
+                            .wait_while(
+                                worker_wake
+                                    .state
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+                                |state| state.is_paused && !state.is_stopped,
+                            )
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        if guard.is_stopped {
+                            break;
+                        }
                     }
                     let windows = match top_level_windows(excluded) {
                         Ok(windows) => windows,
@@ -85,11 +113,7 @@ impl PreviewWorker {
                     };
                     let mut thumbnails = HashMap::with_capacity(windows.len());
                     for window in &windows {
-                        if *worker_wake
-                            .is_stopped
-                            .lock()
-                            .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        {
+                        if worker_wake.is_stopped() {
                             break;
                         }
                         if let Some(thumbnail) = snapshot(window.window, &mut scratch) {
@@ -103,19 +127,20 @@ impl PreviewWorker {
                         Ok(()) | Err(mpsc::TrySendError::Full(_)) => (),
                         Err(mpsc::TrySendError::Disconnected(_)) => break,
                     }
-                    let (guard, _) = worker_wake
-                        .changed
-                        .wait_timeout_while(
-                            worker_wake
-                                .is_stopped
-                                .lock()
-                                .unwrap_or_else(std::sync::PoisonError::into_inner),
-                            Duration::from_secs(1),
-                            |is_stopped| !*is_stopped,
-                        )
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    let is_stopped = *guard;
-                    drop(guard);
+                    let is_stopped = {
+                        let (guard, _) = worker_wake
+                            .changed
+                            .wait_timeout_while(
+                                worker_wake
+                                    .state
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+                                Duration::from_secs(1),
+                                |state| !state.is_stopped && !state.is_paused,
+                            )
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        guard.is_stopped
+                    };
                     if is_stopped {
                         break;
                     }
@@ -123,11 +148,37 @@ impl PreviewWorker {
                 drop(scratch);
                 drop(desktop);
             })?;
-        Ok(Self {
-            receiver,
-            wake,
-            thread: Some(thread),
-        })
+        match ready_rx.recv_timeout(Duration::from_secs(5)) {
+            Ok(Ok(())) => Ok(Self {
+                receiver,
+                wake,
+                thread: Some(thread),
+            }),
+            Ok(Err(error)) => {
+                let _ = thread.join();
+                Err(error.into())
+            }
+            Err(_) => Err(Error::new(E_FAIL, "preview worker did not start in time").into()),
+        }
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        let notify = {
+            let mut state = self
+                .wake
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if state.is_paused == paused {
+                false
+            } else {
+                state.is_paused = paused;
+                true
+            }
+        };
+        if notify {
+            self.wake.changed.notify_all();
+        }
     }
 
     pub fn poll(&self) -> Option<Sweep> {
@@ -137,16 +188,24 @@ impl PreviewWorker {
 
 impl Drop for PreviewWorker {
     fn drop(&mut self) {
-        *self
-            .wake
-            .is_stopped
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
-        self.wake.changed.notify_all();
-        if let Some(thread) = self.thread.take().filter(JoinHandle::is_finished)
-            && thread.join().is_err()
         {
-            tracing::debug!("Preview worker stopped unexpectedly");
+            let mut state = self
+                .wake
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state.is_stopped = true;
+            state.is_paused = false;
+        }
+        self.wake.changed.notify_all();
+        if let Some(thread) = self.thread.take() {
+            let deadline = Instant::now() + Duration::from_millis(200);
+            while !thread.is_finished() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(10));
+            }
+            if thread.is_finished() && thread.join().is_err() {
+                tracing::debug!("Preview worker stopped unexpectedly");
+            }
         }
     }
 }

@@ -54,13 +54,24 @@ impl Desktop {
         }
     }
 
+    pub fn attach_if_needed(name: &str) -> Result<Option<Self>> {
+        if Self::current_name()?.eq_ignore_ascii_case(name) {
+            return Ok(None);
+        }
+        let desktop = Self::open(name)?;
+        desktop.attach()?;
+        Ok(Some(desktop))
+    }
+
     pub fn attach(&self) -> Result<()> {
         // SAFETY: the owned desktop handle remains live; Windows rejects threads that already own windows.
         unsafe {
             if self.previous.get().is_none() {
                 let previous = GetThreadDesktop(GetCurrentThreadId())?;
-                SetThreadDesktop(self.handle)?;
-                self.previous.set(Some(previous));
+                if previous != self.handle {
+                    SetThreadDesktop(self.handle)?;
+                    self.previous.set(Some(previous));
+                }
             }
             Ok(())
         }

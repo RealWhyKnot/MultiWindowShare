@@ -1,5 +1,8 @@
 use super::Device;
-use crate::native::{WindowId, enumeration::CaptureTarget};
+use crate::native::{
+    WindowId,
+    enumeration::{CaptureTarget, is_alive},
+};
 use multiwindowshare_core::grid_layout::SourceSize;
 use std::sync::{
     Arc,
@@ -15,6 +18,7 @@ use windows::{
             Direct3D11::IDirect3DDxgiInterfaceAccess,
             Graphics::Capture::IGraphicsCaptureItemInterop,
         },
+        UI::WindowsAndMessaging::IsIconic,
     },
     core::{Error, Interface, Result},
 };
@@ -49,9 +53,29 @@ impl Capture {
         let factory: IGraphicsCaptureItemInterop =
             windows::core::factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
         // SAFETY: the capture factory validates the borrowed HWND and returns an owned capture item for that exact window.
-        let item: GraphicsCaptureItem = unsafe { factory.CreateForWindow(target.window.handle())? };
+        let item: GraphicsCaptureItem =
+            match unsafe { factory.CreateForWindow(target.window.handle()) } {
+                Ok(item) => item,
+                Err(error) => {
+                    // SAFETY: IsIconic only queries the borrowed HWND state without mutating it.
+                    if unsafe { IsIconic(target.window.handle()).as_bool() } {
+                        return Err(Error::new(
+                            E_INVALIDARG,
+                            "window is minimized. Restore it before sharing.",
+                        ));
+                    }
+                    return Err(error);
+                }
+            };
         let pool_size = item.Size()?;
         if pool_size.Width <= 0 || pool_size.Height <= 0 {
+            // SAFETY: IsIconic only queries the borrowed HWND state without mutating it.
+            if unsafe { IsIconic(target.window.handle()).as_bool() } {
+                return Err(Error::new(
+                    E_INVALIDARG,
+                    "window is minimized. Restore it before sharing.",
+                ));
+            }
             return Err(Error::from_hresult(E_INVALIDARG));
         }
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
@@ -115,6 +139,9 @@ impl Capture {
     pub fn poll(&mut self, device: &Device) -> Result<()> {
         let result = self.poll_frames(device);
         if let Err(error) = &result {
+            if !is_alive(self.target.window) {
+                self.is_closed.store(true, Ordering::Release);
+            }
             let message = error.to_string();
             if self.last_error.as_ref() != Some(&message) {
                 tracing::debug!(%error, window = self.target.window.value(), "Could not read capture frame");
