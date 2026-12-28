@@ -1,7 +1,7 @@
 use super::{
     SAMPLE_RATE,
     cancel_render::NativeRenderStream,
-    shm::{MODE_CANCEL_PAIR, SharedAudioChannel},
+    shm::{MODE_CANCEL_PAIR, RING_FRAMES, SharedAudioChannel},
 };
 use multiwindowshare_core::{
     audio_mix::AudioMix,
@@ -14,10 +14,17 @@ use std::{
     sync::atomic::Ordering,
     time::{Duration, Instant},
 };
-use windows::core::{Error, HRESULT, Result};
+use windows::{
+    Win32::Foundation::E_FAIL,
+    core::{Error, HRESULT, Result},
+};
 
 const SETTLE_DELAY: Duration = Duration::from_millis(90);
 const CHILD_STALE_TIMEOUT: Duration = Duration::from_millis(200);
+const READY_TIMEOUT: Duration = Duration::from_secs(3);
+const SETTLE_TIMEOUT: Duration = Duration::from_secs(3);
+const SYNC_ATTEMPT_TIMEOUT: Duration = Duration::from_millis(1500);
+const MAX_SYNC_ATTEMPTS: u32 = 30;
 
 enum CancelState {
     WaitingChildReady {
@@ -26,10 +33,13 @@ enum CancelState {
     },
     Settling {
         until: Instant,
+        started_at: Instant,
     },
     Syncing {
         sequence: u32,
         parent_done: bool,
+        started_at: Instant,
+        attempts: u32,
     },
     Locked {
         desync_baseline: u32,
@@ -111,8 +121,10 @@ impl ActiveCancel {
         if pad == 0 && matches!(self.state, CancelState::Locked { .. }) {
             block.desync_count.fetch_add(1, Ordering::AcqRel);
             block.locked_seq.store(0, Ordering::Release);
+            let now = Instant::now();
             self.state = CancelState::Settling {
-                until: Instant::now() + SETTLE_DELAY,
+                until: now + SETTLE_DELAY,
+                started_at: now,
             };
             self.stream.write_silence(self.stream.buffer_frames())?;
             self.total_written += u64::from(self.stream.buffer_frames());
@@ -128,12 +140,16 @@ impl ActiveCancel {
                 started_at,
             } => {
                 if block.child_ready_generation.load(Ordering::Acquire) >= *expected_generation {
+                    let now = Instant::now();
+                    self.last_child_hb = child_hb;
+                    self.last_child_seen = now;
                     self.state = CancelState::Settling {
-                        until: Instant::now() + SETTLE_DELAY,
+                        until: now + SETTLE_DELAY,
+                        started_at: now,
                     };
-                } else if started_at.elapsed() > Duration::from_secs(3) {
+                } else if started_at.elapsed() > READY_TIMEOUT {
                     return Err(Error::new(
-                        windows::Win32::Foundation::E_FAIL,
+                        E_FAIL,
                         "output audio host did not open the audio device",
                     ));
                 }
@@ -144,7 +160,7 @@ impl ActiveCancel {
                     peak: 0.0,
                 })
             }
-            CancelState::Settling { until } => {
+            CancelState::Settling { until, started_at } => {
                 self.stream.write_silence(avail)?;
                 self.total_written += u64::from(avail);
                 if Instant::now() >= *until && child_alive {
@@ -155,7 +171,14 @@ impl ActiveCancel {
                     self.state = CancelState::Syncing {
                         sequence: seq,
                         parent_done: false,
+                        started_at: Instant::now(),
+                        attempts: 1,
                     };
+                } else if started_at.elapsed() > SETTLE_TIMEOUT {
+                    return Err(Error::new(
+                        E_FAIL,
+                        "output audio host became unresponsive while settling",
+                    ));
                 }
                 Ok(CancelStep {
                     is_locked: false,
@@ -165,10 +188,12 @@ impl ActiveCancel {
             CancelState::Syncing {
                 sequence,
                 parent_done,
+                started_at,
+                attempts,
             } => {
                 let seq = *sequence;
                 if !*parent_done {
-                    let qpc = self.stream.clock_qpc().unwrap_or(0);
+                    let qpc = self.stream.clock_qpc()?;
                     self.origin = Some(self.total_written.saturating_sub(u64::from(pad)));
                     block.parent_qpc.store(qpc, Ordering::Relaxed);
                     block.parent_pad_at_sync.store(pad, Ordering::Relaxed);
@@ -188,16 +213,26 @@ impl ActiveCancel {
                     });
                     match decision {
                         SyncDecision::RetryStraddled { qpc_delta_hns } => {
+                            if *attempts >= MAX_SYNC_ATTEMPTS {
+                                return Err(Error::new(
+                                    E_FAIL,
+                                    "zero-sink audio streams could not align",
+                                ));
+                            }
                             tracing::debug!(
                                 qpc_delta_hns,
+                                attempt = *attempts,
                                 "Zero-sink sync straddled audio quantum; retrying"
                             );
+                            let next_attempts = *attempts + 1;
                             self.sync_counter = self.sync_counter.wrapping_add(1).max(1);
                             let next_seq = self.sync_counter;
                             block.sync_seq.store(next_seq, Ordering::Release);
                             self.state = CancelState::Syncing {
                                 sequence: next_seq,
                                 parent_done: false,
+                                started_at: Instant::now(),
+                                attempts: next_attempts,
                             };
                         }
                         SyncDecision::Locked {
@@ -227,6 +262,11 @@ impl ActiveCancel {
                             });
                         }
                     }
+                } else if started_at.elapsed() > SYNC_ATTEMPT_TIMEOUT {
+                    return Err(Error::new(
+                        E_FAIL,
+                        "output audio host did not finish sync in time",
+                    ));
                 }
                 Ok(CancelStep {
                     is_locked: false,
@@ -241,8 +281,10 @@ impl ActiveCancel {
                 let current_desync = block.desync_count.load(Ordering::Acquire);
                 if current_desync != *desync_baseline || !child_alive {
                     block.locked_seq.store(0, Ordering::Release);
+                    let now = Instant::now();
                     self.state = CancelState::Settling {
-                        until: Instant::now() + SETTLE_DELAY,
+                        until: now + SETTLE_DELAY,
+                        started_at: now,
                     };
                     self.stream.write_silence(avail)?;
                     self.total_written += u64::from(avail);
@@ -271,6 +313,24 @@ impl ActiveCancel {
                 let end_t = first_t + u64::from(avail);
                 let start_at = *start_frame;
                 let produce_target = end_t.saturating_add(u64::from(self.stream.period_frames()));
+                let half_ring =
+                    u64::try_from(RING_FRAMES / 2).expect("half ring buffer frames fit in u64");
+
+                if produce_target.saturating_sub(*ring_cursor) > half_ring {
+                    block.desync_count.fetch_add(1, Ordering::AcqRel);
+                    block.locked_seq.store(0, Ordering::Release);
+                    let now = Instant::now();
+                    self.state = CancelState::Settling {
+                        until: now + SETTLE_DELAY,
+                        started_at: now,
+                    };
+                    self.stream.write_silence(avail)?;
+                    self.total_written += u64::from(avail);
+                    return Ok(CancelStep {
+                        is_locked: false,
+                        peak: 0.0,
+                    });
+                }
 
                 if produce_target > *ring_cursor {
                     let produce = usize::try_from(produce_target - *ring_cursor)

@@ -10,7 +10,9 @@ use super::{
 };
 use crate::video::Apartment;
 use multiwindowshare_core::{
-    audio_mix::AudioMix, cancel_sync::AudioRouting, process_tree::ProcessId,
+    audio_mix::AudioMix,
+    cancel_sync::{AudioRouting, DirectPacer},
+    process_tree::ProcessId,
     resampler::StereoResampler,
 };
 use std::{
@@ -23,13 +25,15 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::{
-    Win32::Media::Audio::AUDCLNT_E_DEVICE_INVALIDATED,
+    Win32::{Foundation::E_FAIL, Media::Audio::AUDCLNT_E_DEVICE_INVALIDATED},
     core::{Error, HRESULT, Result},
 };
 
 const PRIME_SAMPLES: usize = 3840;
 const MAX_SAMPLES: usize = 19200;
 const RETRY_DELAY: Duration = Duration::from_secs(2);
+const DIRECT_READY_TIMEOUT: Duration = Duration::from_secs(3);
+const DIRECT_CHILD_STALE_TIMEOUT: Duration = Duration::from_millis(200);
 
 pub(super) enum HostedCommand {
     Capture(Vec<ProcessId>, SyncSender<HashMap<ProcessId, String>>),
@@ -40,11 +44,15 @@ pub(super) enum HostedCommand {
 
 struct ActiveDirect {
     expected_generation: u32,
-    sample_rate: u32,
+    started_at: Instant,
+    child_ready: bool,
     resampler: StereoResampler,
+    pacer: DirectPacer,
     ring_cursor: u64,
     scratch: Vec<[f32; 2]>,
     last_tick: Instant,
+    last_child_hb: u64,
+    last_child_seen: Instant,
 }
 
 enum OutputModeState {
@@ -183,23 +191,28 @@ impl HostedWorker {
             }
         } else {
             let rate = probe_endpoint_rate(&endpoint_id).unwrap_or(SAMPLE_RATE);
-            match self.channel.configure_endpoint(
-                &endpoint_id,
-                MODE_DIRECT_CHILD,
-                rate,
-                (rate / 100).max(1),
-            ) {
+            let period = (rate / 100).max(1);
+            match self
+                .channel
+                .configure_endpoint(&endpoint_id, MODE_DIRECT_CHILD, rate, period)
+            {
                 Ok(generation) => {
+                    let now = Instant::now();
+                    let child_hb = self.channel.block().child_heartbeat.load(Ordering::Relaxed);
                     self.status.fault = None;
                     self.status.generation += 1;
-                    self.status.is_locked = true;
+                    self.status.is_locked = false;
                     self.output = OutputModeState::Direct(ActiveDirect {
                         expected_generation: generation,
-                        sample_rate: rate,
+                        started_at: now,
+                        child_ready: false,
                         resampler: StereoResampler::new(SAMPLE_RATE, rate),
+                        pacer: DirectPacer::new(rate, period),
                         ring_cursor: 0,
                         scratch: Vec::new(),
-                        last_tick: Instant::now(),
+                        last_tick: now,
+                        last_child_hb: child_hb,
+                        last_child_seen: now,
                     });
                 }
                 Err(error) => {
@@ -388,18 +401,49 @@ impl HostedWorker {
         if child_fault != 0 {
             return Err(Error::from_hresult(HRESULT(child_fault.cast_signed())));
         }
-        let elapsed = active.last_tick.elapsed();
-        if elapsed < Duration::from_millis(8) {
+        let child_hb = block.child_heartbeat.load(Ordering::Relaxed);
+        if child_hb != active.last_child_hb {
+            active.last_child_hb = child_hb;
+            active.last_child_seen = Instant::now();
+        }
+        let ready =
+            block.child_ready_generation.load(Ordering::Acquire) >= active.expected_generation;
+        if !ready {
+            self.status.is_locked = false;
+            if active.started_at.elapsed() > DIRECT_READY_TIMEOUT {
+                return Err(Error::new(
+                    E_FAIL,
+                    "output audio host did not open the audio device",
+                ));
+            }
+            active.last_tick = Instant::now();
             std::thread::sleep(Duration::from_millis(4));
             return Ok(());
         }
-        let clamped_ms = u64::try_from(elapsed.as_millis())
-            .unwrap_or(10)
-            .clamp(8, 40);
-        active.last_tick = Instant::now();
-        let frames = usize::try_from((clamped_ms * u64::from(active.sample_rate)) / 1000)
-            .unwrap_or(480)
-            .max(1);
+        if !active.child_ready {
+            active.child_ready = true;
+            active.last_child_hb = child_hb;
+            active.last_child_seen = Instant::now();
+            active.last_tick = Instant::now();
+        }
+        if active.last_child_seen.elapsed() > DIRECT_CHILD_STALE_TIMEOUT {
+            self.status.is_locked = false;
+            return Err(Error::new(E_FAIL, "output audio host became unresponsive"));
+        }
+        self.status.is_locked = true;
+
+        let now = Instant::now();
+        let elapsed_nanos = now.duration_since(active.last_tick).as_nanos();
+        active.last_tick = now;
+        let child_consumed = block.child_consumed_frame.load(Ordering::Acquire);
+        let frames =
+            active
+                .pacer
+                .frames_to_produce(elapsed_nanos, active.ring_cursor, child_consumed);
+        if frames == 0 {
+            std::thread::sleep(Duration::from_millis(4));
+            return Ok(());
+        }
         active.scratch.resize(frames, [0.0, 0.0]);
         let mix = &mut self.mix;
         active
@@ -412,9 +456,6 @@ impl HostedWorker {
             active.ring_cursor += 1;
         }
         self.status.peak = self.status.peak.max(peak);
-        let ready =
-            block.child_ready_generation.load(Ordering::Acquire) >= active.expected_generation;
-        self.status.is_locked = ready;
         block
             .published_frame
             .store(active.ring_cursor, Ordering::Release);

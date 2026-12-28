@@ -1,5 +1,5 @@
 use crate::{
-    audio::{AudioShare, describe, shm::SharedAudioChannel},
+    audio::{AudioShare, Status, describe, shm::SharedAudioChannel},
     native::{WindowId, enumeration::CaptureTarget},
     ui::Endpoint,
 };
@@ -56,21 +56,21 @@ impl AudioControl {
         channel: Arc<SharedAudioChannel>,
         routing: &AudioRouting,
         targets: &[CaptureTarget],
-    ) -> Vec<String> {
+    ) -> (Vec<String>, Option<Status>) {
         self.next_check = Instant::now() + Duration::from_secs(1);
         if *routing == AudioRouting::Off {
             self.stop();
             channel.set_off();
             self.status = "Sound off (video only).".to_owned();
             self.is_zero_sink = false;
-            return Vec::new();
+            return (Vec::new(), None);
         }
         if self.share.is_none() {
             match AudioShare::hosted(channel, routing.clone()) {
                 Ok(share) => self.share = Some(share),
                 Err(error) => {
                     self.status = format!("No sound: {}. Retrying.", describe(&error));
-                    return Vec::new();
+                    return (Vec::new(), None);
                 }
             }
         } else if let Some(share) = &self.share
@@ -78,7 +78,7 @@ impl AudioControl {
         {
             self.status = format!("Sound stopped: {}. Retrying.", describe(&error));
             self.share = None;
-            return Vec::new();
+            return (Vec::new(), None);
         }
 
         let share = self
@@ -93,16 +93,16 @@ impl AudioControl {
             Err(error) => {
                 self.status = format!("Sound stopped: {}. Retrying.", describe(&error));
                 self.share = None;
-                return Vec::new();
+                return (Vec::new(), None);
             }
         };
         self.is_zero_sink = status.is_zero_sink;
         self.is_locked = status.is_locked;
         self.source_count = status.source_count;
         self.peak = status.peak;
-        if let Some(reason) = status.fault {
+        if let Some(reason) = &status.fault {
             self.status = format!("Sound stopped: {reason}. Retrying.");
-            return Vec::new();
+            return (Vec::new(), Some(status));
         }
         let fresh = problems
             .iter()
@@ -133,7 +133,7 @@ impl AudioControl {
             status.source_count,
             if status.source_count == 1 { "" } else { "s" },
         );
-        fresh
+        (fresh, Some(status))
     }
 
     pub(crate) fn update(

@@ -64,20 +64,27 @@ impl AudioShare {
             .name("audio-share".to_owned())
             .spawn(move || worker::run(id, receiver, faults, &ready, &finished))
             .map_err(|error| Error::new(E_FAIL, format!("Could not start audio: {error}")))?;
-        let result = Self {
-            commands: Commands::Direct(commands),
-            done,
-            thread: Some(thread),
-            hosted: HashMap::new(),
-            planned: Vec::new(),
-            plan: None,
-        };
-        response
+        match response
             .recv_timeout(Duration::from_secs(5))
-            .map_err(|error| {
-                Error::new(E_FAIL, format!("audio capture did not start: {error}"))
-            })??;
-        Ok(result)
+            .map_err(|error| Error::new(E_FAIL, format!("audio capture did not start: {error}")))
+            .and_then(|outcome| outcome)
+        {
+            Ok(()) => Ok(Self {
+                commands: Commands::Direct(commands),
+                done,
+                thread: Some(thread),
+                hosted: HashMap::new(),
+                planned: Vec::new(),
+                plan: None,
+            }),
+            Err(error) => {
+                let _ = commands.send(Command::Stop);
+                if done.recv_timeout(Duration::from_secs(5)).is_ok() {
+                    let _ = thread.join();
+                }
+                Err(error)
+            }
+        }
     }
 
     fn start_hosted(
@@ -94,20 +101,27 @@ impl AudioShare {
                 hosted_worker::run(channel, routing, receiver, faults, &ready, &finished)
             })
             .map_err(|error| Error::new(E_FAIL, format!("Could not start audio: {error}")))?;
-        let result = Self {
-            commands: Commands::Hosted(commands),
-            done,
-            thread: Some(thread),
-            hosted: HashMap::new(),
-            planned: Vec::new(),
-            plan: None,
-        };
-        response
+        match response
             .recv_timeout(Duration::from_secs(5))
-            .map_err(|error| {
-                Error::new(E_FAIL, format!("audio capture did not start: {error}"))
-            })??;
-        Ok(result)
+            .map_err(|error| Error::new(E_FAIL, format!("audio capture did not start: {error}")))
+            .and_then(|outcome| outcome)
+        {
+            Ok(()) => Ok(Self {
+                commands: Commands::Hosted(commands),
+                done,
+                thread: Some(thread),
+                hosted: HashMap::new(),
+                planned: Vec::new(),
+                plan: None,
+            }),
+            Err(error) => {
+                let _ = commands.send(HostedCommand::Stop);
+                if done.recv_timeout(Duration::from_secs(5)).is_ok() {
+                    let _ = thread.join();
+                }
+                Err(error)
+            }
+        }
     }
 
     pub fn set_routing(&self, routing: AudioRouting) -> Result<()> {

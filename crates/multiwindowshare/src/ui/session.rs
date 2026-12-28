@@ -129,20 +129,28 @@ fn run(
                 current = next;
             }
         }
+        let mut polled_status = None;
         if sync || audio.due() {
             sync = false;
             let channel = host
                 .audio_channel()
                 .ok_or_else(|| "The output closed.".to_owned())?;
-            let warnings = audio.update_hosted(channel, &current.routing, &current.targets);
+            let (warnings, status) =
+                audio.update_hosted(channel, &current.routing, &current.targets);
             if !warnings.is_empty() {
                 let _ = events.send(Feedback::Failure(warnings.join(" · ")));
             }
-            if current.routing != AudioRouting::Off && audio.share_mut().is_none() {
+            if let Some(status) = status {
+                polled_status = Some(status);
+            } else if current.routing != AudioRouting::Off && audio.share_mut().is_none() {
                 let _ = events.send(Feedback::Audio(fault(audio.status.clone())));
             }
         }
-        if let Some(share) = audio.share_mut() {
+        if let Some(status) = polled_status {
+            if events.send(Feedback::Audio(status)).is_err() {
+                break;
+            }
+        } else if let Some(share) = audio.share_mut() {
             let status = share
                 .status()
                 .unwrap_or_else(|error| fault(error.to_string()));

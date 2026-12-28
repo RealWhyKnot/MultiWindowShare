@@ -4,7 +4,7 @@ use crate::{
     audio::{AudioShare, activation, endpoints},
     host::HostedShare,
     native::enumeration::CaptureTarget,
-    ui::ShareBackend,
+    ui::{ShareBackend, ShareEvent},
     video::pump,
 };
 use multiwindowshare_core::{cancel_sync::AudioRouting, grid_layout::SourceSize};
@@ -16,8 +16,12 @@ use std::{
 };
 use windows::{
     Win32::{
+        Foundation::CloseHandle,
         Media::Audio::*,
-        System::Com::{CLSCTX_ALL, CoTaskMemFree},
+        System::{
+            Com::{CLSCTX_ALL, CoTaskMemFree},
+            Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess},
+        },
     },
     core::Result,
 };
@@ -225,7 +229,92 @@ pub(super) fn check(sink_id: &str, source: &CaptureTarget) -> std::result::Resul
     }
     writeln!(io::stdout().lock(), "zero-sink live audio off toggle ok")?;
 
+    audio.set_routing(AudioRouting::VirtualSink(sink_id.to_owned()))?;
+    let direct_lock_deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let status = audio.status()?;
+        if !status.is_zero_sink
+            && status.is_locked
+            && status.source_count == 1
+            && status.peak > 0.15
+        {
+            break;
+        }
+        require(
+            Instant::now() < direct_lock_deadline,
+            "virtual-sink hosted audio did not lock with signal",
+        )?;
+        pump();
+        thread::sleep(Duration::from_millis(20));
+    }
+
+    discard.clear();
+    thread::sleep(Duration::from_millis(120));
+    discord_cap.drain(&mut discard)?;
+
+    let mut direct_samples = Vec::new();
+    let direct_measure_until = Instant::now() + Duration::from_millis(900);
+    while Instant::now() < direct_measure_until {
+        discord_cap.drain(&mut direct_samples)?;
+        pump();
+        thread::sleep(Duration::from_millis(10));
+    }
+    let direct_rms = rms(&direct_samples);
+    require(
+        direct_rms > 0.10,
+        "external process loopback on share host did not capture full-level virtual-sink audio",
+    )?;
+    writeln!(
+        io::stdout().lock(),
+        "virtual-sink hosted audio ok: Discord(child pid {})={direct_rms:.4} RMS",
+        child_pid.0,
+    )?;
+
+    audio.set_routing(AudioRouting::Off)?;
+    let direct_off_deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let mut quiet = Vec::new();
+        discord_cap.drain(&mut quiet)?;
+        if !quiet.is_empty() && rms(&quiet) < 0.001 {
+            break;
+        }
+        require(
+            Instant::now() < direct_off_deadline,
+            "switching virtual-sink audio off did not silence share host",
+        )?;
+        pump();
+        thread::sleep(Duration::from_millis(20));
+    }
+
     drop(audio);
+
+    // SAFETY: terminates only the smoke test's own share-host child process to verify crash detection.
+    unsafe {
+        let handle = OpenProcess(PROCESS_TERMINATE, false, child_pid.0)?;
+        let terminated = TerminateProcess(handle, 1);
+        let _ = CloseHandle(handle);
+        terminated?;
+    }
+    let crash_deadline = Instant::now() + Duration::from_secs(3);
+    let mut saw_crash = false;
+    while Instant::now() < crash_deadline {
+        if let Some(ShareEvent::Closed(Some(_))) = host.poll() {
+            saw_crash = true;
+            break;
+        }
+        pump();
+        thread::sleep(Duration::from_millis(10));
+    }
+    require(
+        saw_crash,
+        "hosted share did not surface unexpected share-host termination",
+    )?;
+    require(
+        host.poll().is_none(),
+        "hosted share emitted duplicate closed events after share-host termination",
+    )?;
+    writeln!(io::stdout().lock(), "share host crash detection ok")?;
+
     host.stop();
     Ok(())
 }

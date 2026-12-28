@@ -1,7 +1,7 @@
 use super::{
     endpoints,
     event::Event,
-    shm::{MODE_CANCEL_PAIR, MODE_DIRECT_CHILD, MODE_OFF, SharedAudioChannel},
+    shm::{MODE_CANCEL_PAIR, MODE_DIRECT_CHILD, MODE_OFF, RING_FRAMES, SharedAudioChannel},
 };
 use crate::video::Apartment;
 use multiwindowshare_core::cancel_sync::{RenderPolarity, write_frame_channels};
@@ -219,6 +219,7 @@ pub(crate) fn run_child_audio_loop(channel: &SharedAudioChannel) {
         Ok(apartment) => apartment,
         Err(error) => {
             tracing::error!(%error, "Child audio thread could not initialize COM");
+            channel.record_child_fault(error.code().0.cast_unsigned());
             return;
         }
     };
@@ -246,7 +247,10 @@ pub(crate) fn run_child_audio_loop(channel: &SharedAudioChannel) {
         }
         let parent_alive = last_parent_hb > 0 && last_parent_seen.elapsed() <= PEER_STALE_TIMEOUT;
 
-        let (generation, mode, _rate, endpoint_id) = channel.read_endpoint();
+        let Some((generation, mode, _rate, endpoint_id)) = channel.read_endpoint() else {
+            let _ = channel.wait_data_ready(5);
+            continue;
+        };
         if generation != active_generation || mode != active_mode {
             stream = None;
             origin = None;
@@ -335,10 +339,10 @@ fn step_child_cancel(
     }
 
     let req_sync = block.sync_seq.load(Ordering::Acquire);
-    if req_sync != *seen_sync {
+    if req_sync != 0 && req_sync != *seen_sync {
         *seen_sync = req_sync;
         *lock_desync = block.desync_count.load(Ordering::Acquire);
-        let qpc = render.clock_qpc().unwrap_or(0);
+        let qpc = render.clock_qpc()?;
         *origin = Some(total_written.saturating_sub(u64::from(pad)));
         block.child_qpc.store(qpc, Ordering::Relaxed);
         block.child_pad_at_sync.store(pad, Ordering::Relaxed);
@@ -372,6 +376,8 @@ fn step_child_cancel(
         let wait_deadline = Instant::now() + CHILD_WAIT_DEADLINE;
         while block.published_frame.load(Ordering::Acquire) < end_t {
             if channel.is_stopped()
+                || block.mode.load(Ordering::Acquire) != MODE_CANCEL_PAIR
+                || block.locked_seq.load(Ordering::Acquire) != *seen_sync
                 || block.desync_count.load(Ordering::Acquire) != *lock_desync
                 || Instant::now() >= wait_deadline
             {
@@ -381,6 +387,14 @@ fn step_child_cancel(
                 return Ok(());
             }
             let _ = channel.wait_data_ready(2);
+        }
+        let published = block.published_frame.load(Ordering::Acquire);
+        let ring_capacity = u64::try_from(RING_FRAMES).expect("ring buffer frames fit in u64");
+        if published.saturating_sub(first_t) >= ring_capacity {
+            block.desync_count.fetch_add(1, Ordering::AcqRel);
+            render.write_silence(avail)?;
+            *total_written += u64::from(avail);
+            return Ok(());
         }
     }
 
@@ -413,7 +427,10 @@ fn step_child_direct(
     }
     let published = channel.block().published_frame.load(Ordering::Acquire);
     let avail_u64 = u64::from(avail);
-    let max_lag = u64::from(render.period_frames()).saturating_mul(6);
+    let ring_capacity = u64::try_from(RING_FRAMES).expect("ring buffer frames fit in u64");
+    let max_lag = u64::from(render.period_frames())
+        .saturating_mul(6)
+        .min(ring_capacity / 2);
     if *cursor == 0 || published.saturating_sub(*cursor) > max_lag {
         *cursor = published.saturating_sub(avail_u64);
     }
@@ -427,6 +444,10 @@ fn step_child_direct(
         }
     })?;
     *cursor = start_cursor.saturating_add(avail_u64).min(published);
+    channel
+        .block()
+        .child_consumed_frame
+        .store(*cursor, Ordering::Release);
     channel.record_child_peak(peak);
     Ok(())
 }

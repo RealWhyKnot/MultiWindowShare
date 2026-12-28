@@ -25,6 +25,11 @@ pub enum SyncDecision {
 
 #[must_use]
 pub fn evaluate_sync(sample: SyncSample) -> SyncDecision {
+    if sample.parent_qpc == 0 || sample.child_qpc == 0 {
+        return SyncDecision::RetryStraddled {
+            qpc_delta_hns: u64::MAX,
+        };
+    }
     let qpc_delta_hns = sample.parent_qpc.abs_diff(sample.child_qpc);
     if qpc_delta_hns >= QPC_LOCK_TOLERANCE_HNS {
         return SyncDecision::RetryStraddled { qpc_delta_hns };
@@ -34,6 +39,64 @@ pub fn evaluate_sync(sample: SyncSample) -> SyncDecision {
     SyncDecision::Locked {
         start_frame: max_pad.saturating_add(margin),
         qpc_delta_hns,
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct DirectPacer {
+    sample_rate: u32,
+    cushion_frames: u64,
+    max_batch_frames: u64,
+    nanos_remainder: u128,
+}
+
+impl DirectPacer {
+    #[must_use]
+    pub fn new(sample_rate: u32, period_frames: u32) -> Self {
+        let rate = sample_rate.max(1);
+        let min_cushion = u64::from((rate / 50).max(1));
+        let cushion_frames = u64::from(period_frames.max(1))
+            .saturating_mul(2)
+            .max(min_cushion);
+        let max_batch_frames = u64::from((rate / 25).max(1)).max(cushion_frames);
+        Self {
+            sample_rate: rate,
+            cushion_frames,
+            max_batch_frames,
+            nanos_remainder: 0,
+        }
+    }
+
+    #[must_use]
+    pub fn cushion_frames(&self) -> u64 {
+        self.cushion_frames
+    }
+
+    #[must_use]
+    pub fn frames_to_produce(
+        &mut self,
+        elapsed_nanos: u128,
+        published_frame: u64,
+        child_consumed_frame: u64,
+    ) -> usize {
+        if child_consumed_frame > 0 {
+            self.nanos_remainder = 0;
+            let target = child_consumed_frame.saturating_add(self.cushion_frames);
+            let needed = target
+                .saturating_sub(published_frame)
+                .min(self.max_batch_frames);
+            return usize::try_from(needed).unwrap_or(usize::MAX);
+        }
+        let capped_nanos = elapsed_nanos.min(40_000_000);
+        let scaled = capped_nanos
+            .saturating_mul(u128::from(self.sample_rate))
+            .saturating_add(self.nanos_remainder);
+        let frames = scaled / 1_000_000_000;
+        self.nanos_remainder = scaled % 1_000_000_000;
+        let clamped = u64::try_from(frames)
+            .unwrap_or(self.max_batch_frames)
+            .min(self.max_batch_frames);
+        usize::try_from(clamped).unwrap_or(usize::MAX)
     }
 }
 
