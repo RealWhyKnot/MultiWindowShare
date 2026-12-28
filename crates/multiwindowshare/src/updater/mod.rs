@@ -10,7 +10,8 @@ use multiwindowshare_core::updates::{
 };
 pub use progress::DownloadProgress;
 use std::{
-    fs, io,
+    fs,
+    io::{self, Read},
     path::{Path, PathBuf},
     thread,
     time::Duration,
@@ -24,6 +25,7 @@ use ureq::{
 const RELEASES_URL: &str =
     "https://api.github.com/repos/RealWhyKnot/MultiWindowShare/releases?per_page=20";
 const TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_RELEASES_JSON_BYTES: u64 = 4 * 1024 * 1024;
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -133,8 +135,20 @@ impl Updater {
             .timeout_global(Some(TIMEOUT))
             .build()
             .call()?;
-        let releases: Option<Vec<GithubRelease>> =
-            serde_json::from_reader(response.body_mut().as_reader())?;
+        let mut bytes = Vec::new();
+        response
+            .body_mut()
+            .as_reader()
+            .take(MAX_RELEASES_JSON_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_RELEASES_JSON_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Release metadata exceeded the maximum allowed size.",
+            )
+            .into());
+        }
+        let releases: Option<Vec<GithubRelease>> = serde_json::from_slice(&bytes)?;
         let Some(release) = releases
             .as_deref()
             .and_then(|items| releases::select(items, current))

@@ -37,7 +37,11 @@ pub fn select(releases: &[GithubRelease], current: ReleaseVersion) -> Option<&Gi
         let Some(version) = ReleaseVersion::parse(Some(&release.tag_name)) else {
             continue;
         };
-        if version.channel() == ReleaseChannel::Dev || version <= best_version {
+        if version.channel() == ReleaseChannel::Dev
+            || (current.channel() == ReleaseChannel::Stable
+                && version.channel() != ReleaseChannel::Stable)
+            || version <= best_version
+        {
             continue;
         }
         best = Some(release);

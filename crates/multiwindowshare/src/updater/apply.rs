@@ -10,7 +10,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::{
     ffi::OsString,
     fs::{self, File},
-    io,
+    io::{self, Read},
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::Command,
@@ -20,6 +20,8 @@ use windows::{
     Win32::Storage::FileSystem::{MOVEFILE_COPY_ALLOWED, MOVEFILE_REPLACE_EXISTING, MoveFileExW},
     core::PCWSTR,
 };
+
+const MAX_EXTRACTED_EXE_BYTES: u64 = 256 * 1024 * 1024;
 
 #[derive(Debug)]
 pub struct Launch {
@@ -54,7 +56,7 @@ impl Updater {
         let staging = self.staging();
         let fresh = staging.join(assets::EXE_NAME);
         let mut archive = zip::ZipArchive::new(File::open(downloaded)?)?;
-        let mut entry = match archive.by_name(assets::EXE_NAME) {
+        let entry = match archive.by_name(assets::EXE_NAME) {
             Ok(entry) => entry,
             Err(zip::result::ZipError::FileNotFound) => {
                 return Err(UpdateError::MissingExe(
@@ -67,8 +69,24 @@ impl Updater {
             }
             Err(error) => return Err(error.into()),
         };
+        if entry.size() > MAX_EXTRACTED_EXE_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Extracted executable exceeds the maximum allowed size.",
+            )
+            .into());
+        }
         let mut file = File::create(&fresh)?;
-        io::copy(&mut entry, &mut file)?;
+        let copied = io::copy(&mut entry.take(MAX_EXTRACTED_EXE_BYTES + 1), &mut file)?;
+        if copied > MAX_EXTRACTED_EXE_BYTES {
+            drop(file);
+            let _ = remove_file(&fresh);
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Extracted executable exceeds the maximum allowed size.",
+            )
+            .into());
+        }
         file.sync_all()?;
         drop(file);
         self.swap(&fresh)?;

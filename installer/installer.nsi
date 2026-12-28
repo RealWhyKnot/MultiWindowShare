@@ -40,7 +40,7 @@ VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 RealWhyKnot"
 
 !macro GuardRunning
 	${Do}
-		nsExec::ExecToStack 'cmd /c tasklist /NH /FI "IMAGENAME eq ${EXENAME}" | find /I "${EXENAME}"'
+		nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "if (@(Get-Process -Name MultiWindowShare -ErrorAction SilentlyContinue | Where-Object { $$_.SessionId -eq (Get-Process -Id $$PID).SessionId }).Count -gt 0) { exit 0 } else { exit 1 }"'
 		Pop $0
 		Pop $1
 		${If} $0 <> 0

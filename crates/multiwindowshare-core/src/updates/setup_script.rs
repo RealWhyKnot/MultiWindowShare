@@ -32,18 +32,31 @@ $encoding = [Text.UTF8Encoding]::new($false)
 $launch = @{{ PassThru = $true; WindowStyle = 'Hidden' }}
 try {{
     Wait-Process -Id {process_id} -Timeout 300 -ErrorAction SilentlyContinue
+    if (Get-Process -Id {process_id} -ErrorAction SilentlyContinue) {{
+        throw [InvalidOperationException]::new('MultiWindowShare did not exit in time')
+    }}
+    $sessionId = (Get-Process -Id $PID).SessionId
+    $waitUntil = [DateTime]::UtcNow.AddSeconds(5)
+    while ([DateTime]::UtcNow -lt $waitUntil) {{
+        if (@(Get-Process -Name 'MultiWindowShare' -ErrorAction SilentlyContinue | Where-Object {{ $_.SessionId -eq $sessionId }}).Count -eq 0) {{
+            break
+        }}
+        Start-Sleep -Milliseconds 100
+    }}
     $setup = Start-Process -FilePath {setup} -ArgumentList {arguments} -Wait @launch
     if ($setup.ExitCode -ne 0) {{
         throw [InvalidOperationException]::new("setup exited with code $($setup.ExitCode)")
     }}
     $applied = $true
-}} catch [ComponentModel.Win32Exception], [InvalidOperationException] {{
+}} catch {{
     $message = "$(Get-Date -Format s) update failed" + [Environment]::NewLine + ($_ | Out-String)
     [IO.File]::AppendAllText($logPath, $message, $encoding)
 }} finally {{
     try {{
-        Start-Process -FilePath {exe} -WorkingDirectory {install}
-    }} catch [ComponentModel.Win32Exception], [InvalidOperationException] {{
+        if (-not (Get-Process -Id {process_id} -ErrorAction SilentlyContinue)) {{
+            Start-Process -FilePath {exe} -WorkingDirectory {install}
+        }}
+    }} catch {{
         [IO.File]::AppendAllText($logPath, ($_ | Out-String), $encoding)
     }} finally {{
         Remove-Item -LiteralPath {staging} -Recurse -Force -ErrorAction SilentlyContinue
