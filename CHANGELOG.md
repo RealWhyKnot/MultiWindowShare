@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Add hdr capture and tone mapping (2d63ff1)
+
 ### Fixed
 
 - Bound update reads and setup guard (529e23e)
