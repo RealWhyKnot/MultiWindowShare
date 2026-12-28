@@ -3,12 +3,17 @@ use crate::settings::SettingsStore;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 use tracing::Level;
 use tracing_subscriber::fmt::MakeWriter;
 
 pub const MAX_LOG_BYTES: u64 = 2 * 1024 * 1024;
 pub const MAX_LOG_BACKUPS: usize = 3;
+
+static FILE_LOGGING_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BuildChannel {
@@ -61,9 +66,23 @@ pub fn is_file_logging_enabled(
 }
 
 pub fn default_log_path() -> Option<PathBuf> {
+    log_path_for_mode(&Mode::Window)
+}
+
+pub fn log_path_for_mode(mode: &Mode) -> Option<PathBuf> {
     let store = SettingsStore::application().ok()?;
     let base = store.path().parent()?;
-    Some(base.join("logs").join("multiwindowshare.log"))
+    let file_name = match mode {
+        Mode::ShareHost => "multiwindowshare-host.log",
+        Mode::SmokeTone(_) => "multiwindowshare-tone.log",
+        Mode::Window | Mode::List | Mode::Devices | Mode::Smoke => "multiwindowshare.log",
+    };
+    Some(base.join("logs").join(file_name))
+}
+
+#[must_use]
+pub fn is_file_logging_active() -> bool {
+    FILE_LOGGING_ACTIVE.load(Ordering::Relaxed)
 }
 
 fn backup_path(path: &Path, index: usize) -> PathBuf {
@@ -257,8 +276,9 @@ pub fn init(mode: &Mode, debug_log_flag: bool) -> LogGuard {
     let channel = build_channel();
     let env_override = std::env::var("MULTIWINDOWSHARE_LOG").ok();
     let file_enabled = is_file_logging_enabled(channel, debug_log_flag, env_override.as_deref());
+    FILE_LOGGING_ACTIVE.store(file_enabled, Ordering::Relaxed);
     let sink = if file_enabled {
-        default_log_path().map(|path| {
+        log_path_for_mode(mode).map(|path| {
             Arc::new(Mutex::new(RotatingSink::new(
                 path,
                 MAX_LOG_BYTES,

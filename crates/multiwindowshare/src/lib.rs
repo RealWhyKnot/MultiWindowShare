@@ -33,6 +33,6 @@ pub fn run(mode: &cli::Mode) -> Result<(), AppError> {
             audio::smoke::run()
         }
         cli::Mode::SmokeTone(id) => audio::smoke::play_tone(id),
-        cli::Mode::ShareHost(shm) => host::child::run(shm),
+        cli::Mode::ShareHost => host::child::run(),
     }
 }

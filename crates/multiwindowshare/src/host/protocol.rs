@@ -52,10 +52,13 @@ impl From<WireSize> for SourceSize {
 #[serde(tag = "type")]
 pub(crate) enum HostCommand {
     Start {
+        shm_mapping: usize,
+        shm_event: usize,
         sources: Vec<WireTarget>,
         canvas: WireSize,
     },
     ReplaceSources {
+        id: u64,
         sources: Vec<WireTarget>,
     },
     SetCanvas {
@@ -74,6 +77,7 @@ pub(crate) enum HostEvent {
         failed: Vec<String>,
     },
     ReplaceResult {
+        id: u64,
         error: Option<String>,
     },
     CanvasChanged {

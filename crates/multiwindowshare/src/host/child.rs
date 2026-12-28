@@ -15,14 +15,9 @@ use std::{
     thread,
     time::Duration,
 };
+use windows::Win32::Foundation::E_FAIL;
 
-pub(crate) fn run(shm_name: &str) -> Result<(), AppError> {
-    let channel = Arc::new(SharedAudioChannel::open(shm_name)?);
-    let audio_channel = Arc::clone(&channel);
-    let audio_thread = thread::Builder::new()
-        .name("host-audio-plus".to_owned())
-        .spawn(move || run_child_audio_loop(&audio_channel))?;
-
+pub(crate) fn run() -> Result<(), AppError> {
     let (cmd_tx, cmd_rx) = mpsc::channel::<HostCommand>();
     thread::Builder::new()
         .name("host-stdin".to_owned())
@@ -50,38 +45,85 @@ pub(crate) fn run(shm_name: &str) -> Result<(), AppError> {
             let _ = cmd_tx.send(HostCommand::Stop);
         })?;
 
-    let mut video = VideoShare::default();
-    let mut is_running = true;
-    while is_running {
-        loop {
-            match cmd_rx.try_recv() {
-                Ok(HostCommand::Start { sources, canvas }) => {
-                    let targets: Vec<CaptureTarget> =
-                        sources.into_iter().map(CaptureTarget::from).collect();
-                    match video.start(&targets, canvas.into()) {
-                        Ok(failed) => {
-                            let window = video.window().map_or(0, |win| win.value());
-                            emit(&HostEvent::Ready {
-                                window,
-                                pid: std::process::id(),
-                                failed,
-                            });
-                        }
+    let (channel, audio_thread, mut video) = loop {
+        let Ok(command) = cmd_rx.recv() else {
+            return Ok(());
+        };
+        match command {
+            HostCommand::Start {
+                shm_mapping,
+                shm_event,
+                sources,
+                canvas,
+            } => {
+                let channel =
+                    match SharedAudioChannel::from_duplicated_handles(shm_mapping, shm_event) {
+                        Ok(channel) => Arc::new(channel),
                         Err(error) => {
                             emit(&HostEvent::Error {
                                 message: error.to_string(),
                             });
+                            return Ok(());
                         }
+                    };
+                let audio_channel = Arc::clone(&channel);
+                let audio_thread = thread::Builder::new()
+                    .name("host-audio-plus".to_owned())
+                    .spawn(move || run_child_audio_loop(&audio_channel))?;
+                let mut video = VideoShare::default();
+                let targets: Vec<CaptureTarget> =
+                    sources.into_iter().map(CaptureTarget::from).collect();
+                match video.start(&targets, canvas.into()) {
+                    Ok(failed) => {
+                        let window = video.window().map_or(0, |win| win.value());
+                        emit(&HostEvent::Ready {
+                            window,
+                            pid: std::process::id(),
+                            failed,
+                        });
+                        break (channel, audio_thread, video);
+                    }
+                    Err(error) => {
+                        emit(&HostEvent::Error {
+                            message: error.to_string(),
+                        });
+                        channel.request_stop();
+                        if let Err(panic) = audio_thread.join() {
+                            tracing::error!(?panic, "Host audio thread stopped unexpectedly");
+                        }
+                        return Ok(());
                     }
                 }
-                Ok(HostCommand::ReplaceSources { sources }) => {
+            }
+            HostCommand::Stop => return Ok(()),
+            HostCommand::ReplaceSources { id, .. } => {
+                emit(&HostEvent::ReplaceResult {
+                    id,
+                    error: Some("share host has not started".to_owned()),
+                });
+            }
+            HostCommand::SetCanvas { .. } | HostCommand::RequestRebuild => {}
+        }
+    };
+
+    let mut is_running = true;
+    let mut audio_fault_reported = false;
+    while is_running {
+        loop {
+            match cmd_rx.try_recv() {
+                Ok(HostCommand::Start { .. }) => {
+                    emit(&HostEvent::Error {
+                        message: "share host is already running".to_owned(),
+                    });
+                }
+                Ok(HostCommand::ReplaceSources { id, sources }) => {
                     let targets: Vec<CaptureTarget> =
                         sources.into_iter().map(CaptureTarget::from).collect();
                     let error = video
                         .replace_sources(&targets)
                         .err()
                         .map(|err| err.to_string());
-                    emit(&HostEvent::ReplaceResult { error });
+                    emit(&HostEvent::ReplaceResult { id, error });
                 }
                 Ok(HostCommand::SetCanvas { canvas }) => {
                     video.set_canvas(canvas.into());
@@ -105,6 +147,11 @@ pub(crate) fn run(shm_name: &str) -> Result<(), AppError> {
 
         if !is_running {
             break;
+        }
+        if !audio_fault_reported && audio_thread.is_finished() && !channel.is_stopped() {
+            audio_fault_reported = true;
+            tracing::error!("Host audio thread exited while sharing");
+            channel.record_child_fault(E_FAIL.0.cast_unsigned());
         }
         pump();
         while let Some(event) = video.poll() {

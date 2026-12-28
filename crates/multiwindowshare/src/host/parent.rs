@@ -12,7 +12,7 @@ use std::{
     process::{Child, ChildStdin, Command, Stdio},
     sync::{
         Arc,
-        mpsc::{self, Receiver},
+        mpsc::{self, Receiver, TryRecvError},
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
@@ -82,6 +82,8 @@ struct RunningHost {
     channel: Arc<SharedAudioChannel>,
     window: WindowId,
     pid: ProcessId,
+    next_replace_id: u64,
+    closed_emitted: bool,
 }
 
 #[derive(Default)]
@@ -125,7 +127,16 @@ impl HostedShare {
                 self.pending_events.push_back(ShareEvent::SourceClosed(id));
             }
             HostEvent::Closed { reason } => {
-                self.pending_events.push_back(ShareEvent::Closed(reason));
+                let already_closed = self
+                    .running
+                    .as_ref()
+                    .is_some_and(|host| host.closed_emitted);
+                if !already_closed {
+                    if let Some(host) = &mut self.running {
+                        host.closed_emitted = true;
+                    }
+                    self.pending_events.push_back(ShareEvent::Closed(reason));
+                }
             }
             HostEvent::Error { message } => {
                 tracing::warn!(%message, "Share host reported an error");
@@ -143,8 +154,12 @@ impl ShareBackend for HostedShare {
         let job = KillOnCloseJob::new()?;
         let channel = Arc::new(SharedAudioChannel::create()?);
         let exe = std::env::current_exe().map_err(Error::from)?;
-        let mut child = Command::new(exe)
-            .args(["--share-host", channel.name()])
+        let mut command = Command::new(exe);
+        command.arg("--share-host");
+        if crate::logging::is_file_logging_active() {
+            command.arg("--debug-log");
+        }
+        let mut child = command
             .creation_flags(CREATE_NO_WINDOW)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -155,17 +170,26 @@ impl ShareBackend for HostedShare {
             tracing::debug!(%error, "Could not assign share-host child to job object");
         }
 
-        let mut stdin = child
-            .stdin
-            .take()
-            .ok_or_else(|| Error::new(E_FAIL, "share-host stdin unavailable"))?;
-        let stdout = child
-            .stdout
-            .take()
-            .ok_or_else(|| Error::new(E_FAIL, "share-host stdout unavailable"))?;
+        let (shm_mapping, shm_event) =
+            match channel.duplicate_for_process(HANDLE(child.as_raw_handle())) {
+                Ok(handles) => handles,
+                Err(error) => {
+                    terminate_startup_child(&channel, &mut child, None, None);
+                    return Err(error);
+                }
+            };
+
+        let Some(mut stdin) = child.stdin.take() else {
+            terminate_startup_child(&channel, &mut child, None, None);
+            return Err(Error::new(E_FAIL, "share-host stdin unavailable"));
+        };
+        let Some(stdout) = child.stdout.take() else {
+            terminate_startup_child(&channel, &mut child, Some(stdin), None);
+            return Err(Error::new(E_FAIL, "share-host stdout unavailable"));
+        };
 
         let (tx, rx) = mpsc::channel();
-        let reader = thread::Builder::new()
+        let reader = match thread::Builder::new()
             .name("share-host-reader".to_owned())
             .spawn(move || {
                 for line in BufReader::new(stdout).lines() {
@@ -178,25 +202,33 @@ impl ShareBackend for HostedShare {
                         break;
                     }
                 }
-            })
-            .map_err(Error::from)?;
+            }) {
+            Ok(reader) => reader,
+            Err(error) => {
+                terminate_startup_child(&channel, &mut child, Some(stdin), None);
+                return Err(Error::from(error));
+            }
+        };
 
         let wire_sources: Vec<WireTarget> = sources.iter().map(WireTarget::from).collect();
-        send_command(
+        if let Err(error) = send_command(
             &mut stdin,
             &HostCommand::Start {
+                shm_mapping,
+                shm_event,
                 sources: wire_sources,
                 canvas: canvas.into(),
             },
-        )?;
+        ) {
+            terminate_startup_child(&channel, &mut child, Some(stdin), Some(reader));
+            return Err(error);
+        }
 
         let deadline = Instant::now() + Duration::from_secs(10);
         let (window, pid, failed) = loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                channel.request_stop();
-                let _ = child.kill();
-                let _ = child.wait();
+                terminate_startup_child(&channel, &mut child, Some(stdin), Some(reader));
                 return Err(Error::new(E_FAIL, "share host did not start in time"));
             }
             match rx.recv_timeout(remaining) {
@@ -209,16 +241,12 @@ impl ShareBackend for HostedShare {
                     break (WindowId::from_handle(hwnd), ProcessId(pid), failed);
                 }
                 Ok(HostEvent::Error { message }) => {
-                    channel.request_stop();
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    terminate_startup_child(&channel, &mut child, Some(stdin), Some(reader));
                     return Err(Error::new(E_FAIL, message));
                 }
                 Ok(event) => self.handle_event(event),
                 Err(_) => {
-                    channel.request_stop();
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    terminate_startup_child(&channel, &mut child, Some(stdin), Some(reader));
                     return Err(Error::new(E_FAIL, "share host closed before starting"));
                 }
             }
@@ -234,6 +262,8 @@ impl ShareBackend for HostedShare {
             channel,
             window,
             pid,
+            next_replace_id: 0,
+            closed_emitted: false,
         });
         Ok(failed)
     }
@@ -264,10 +294,13 @@ impl ShareBackend for HostedShare {
         let Some(host) = &mut self.running else {
             return Ok(());
         };
+        host.next_replace_id = host.next_replace_id.wrapping_add(1).max(1);
+        let expected_id = host.next_replace_id;
         let wire_sources: Vec<WireTarget> = sources.iter().map(WireTarget::from).collect();
         send_command(
             &mut host.stdin,
             &HostCommand::ReplaceSources {
+                id: expected_id,
                 sources: wire_sources,
             },
         )?;
@@ -287,12 +320,13 @@ impl ShareBackend for HostedShare {
                 host.events.recv_timeout(remaining)
             };
             match received {
-                Ok(HostEvent::ReplaceResult { error }) => {
+                Ok(HostEvent::ReplaceResult { id, error }) if id == expected_id => {
                     return match error {
                         Some(message) => Err(Error::new(E_FAIL, message)),
                         None => Ok(()),
                     };
                 }
+                Ok(HostEvent::ReplaceResult { .. }) => {}
                 Ok(HostEvent::Error { message }) => return Err(Error::new(E_FAIL, message)),
                 Ok(event) => self.handle_event(event),
                 Err(_) => return Err(Error::new(E_FAIL, "share host stopped unexpectedly")),
@@ -319,13 +353,33 @@ impl ShareBackend for HostedShare {
 
     fn poll(&mut self) -> Option<ShareEvent> {
         let mut drained = Vec::new();
+        let mut disconnected = false;
         if let Some(host) = &self.running {
-            while let Ok(event) = host.events.try_recv() {
-                drained.push(event);
+            loop {
+                match host.events.try_recv() {
+                    Ok(event) => drained.push(event),
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        disconnected = true;
+                        break;
+                    }
+                }
             }
         }
         for event in drained {
             self.handle_event(event);
+        }
+        if disconnected {
+            let already_closed = self
+                .running
+                .as_ref()
+                .is_some_and(|host| host.closed_emitted);
+            if !already_closed {
+                self.pending_events.push_back(ShareEvent::Closed(Some(
+                    "The output host stopped unexpectedly.".to_owned(),
+                )));
+            }
+            self.stop();
         }
         self.pending_events.pop_front()
     }
@@ -342,6 +396,21 @@ impl ShareBackend for HostedShare {
 impl Drop for HostedShare {
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+fn terminate_startup_child(
+    channel: &SharedAudioChannel,
+    child: &mut Child,
+    stdin: Option<ChildStdin>,
+    reader: Option<JoinHandle<()>>,
+) {
+    channel.request_stop();
+    drop(stdin);
+    let _ = child.kill();
+    let _ = child.wait();
+    if let Some(reader) = reader {
+        let _ = reader.join();
     }
 }
 

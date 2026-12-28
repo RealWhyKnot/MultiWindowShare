@@ -16,18 +16,20 @@ pub enum Mode {
     Devices,
     Smoke,
     SmokeTone(String),
-    ShareHost(String),
+    ShareHost,
 }
 
 impl Mode {
     pub fn parse(arguments: &[String]) -> Self {
-        if let [flag, value] = arguments {
-            if flag == "--smoke-tone" {
-                return Self::SmokeTone(value.clone());
-            }
-            if flag == "--share-host" {
-                return Self::ShareHost(value.clone());
-            }
+        if let [flag] = arguments
+            && flag == "--share-host"
+        {
+            return Self::ShareHost;
+        }
+        if let [flag, value] = arguments
+            && flag == "--smoke-tone"
+        {
+            return Self::SmokeTone(value.clone());
         }
         if arguments.iter().any(|argument| argument == "--list") {
             Self::List
