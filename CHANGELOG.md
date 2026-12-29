@@ -4,6 +4,7 @@
 
 ### Added
 
+- Add support link in studio header (dc2fdc3)
 - Add hdr capture and tone mapping (2d63ff1)
 
 ### Changed
