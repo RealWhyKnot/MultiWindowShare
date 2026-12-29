@@ -6,6 +6,10 @@
 
 - Add hdr capture and tone mapping (2d63ff1)
 
+### Changed
+
+- **deps:** Bump thiserror from 2.0.21 to 2.0.24 (#23) (f368b47)
+
 ### Fixed
 
 - Bound update reads and setup guard (529e23e)
