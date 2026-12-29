@@ -1,4 +1,4 @@
-use super::{Feedback, LOGO, Studio, catalog::Catalog, session::Session};
+use super::{Feedback, LOGO, SUPPORT_URL, Studio, catalog::Catalog, session::Session};
 use crate::{
     AppError, VERSION,
     settings::{Settings, SettingsStore},
@@ -94,6 +94,9 @@ impl Runtime {
             studio.scan_devices = true;
         }
         self.catalog.tick(studio, ui);
+        if studio.take_support() {
+            open_support();
+        }
         while let Some(session) = &self.session {
             let event = match session.events.try_recv() {
                 Ok(event) => event,
@@ -261,4 +264,29 @@ fn attributes(events: &dyn ActiveEventLoop, settings: &Settings) -> WindowAttrib
         }
     }
     base
+}
+
+fn open_support() {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::UI::Shell::ShellExecuteW;
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::PCWSTR;
+
+    let verb: Vec<u16> = OsStr::new("open").encode_wide().chain([0]).collect();
+    let target: Vec<u16> = OsStr::new(SUPPORT_URL).encode_wide().chain([0]).collect();
+    // SAFETY: `verb` and `target` are NUL-terminated UTF-16 strings kept alive for the call.
+    let handle = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(target.as_ptr()),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    if handle.0.addr() <= 32 {
+        tracing::warn!("Could not open browser for support link");
+    }
 }

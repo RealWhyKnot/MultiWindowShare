@@ -154,6 +154,8 @@ dialog { width: 480px; inset: 0; margin: auto; height: max-content; }
 dialog::backdrop { background: #07090dba; }
 #notes { margin: var(--gap) 0 var(--pad); max-height: 42vh; overflow: auto; overflow-wrap: anywhere; line-height: 1.55; white-space: pre-wrap; }
 #skip { border: none; padding: 0 4px; color: var(--sub); }
+#support { border: none; background: transparent; padding: 0 4px; color: var(--sub); font-weight: 500; }
+#support:hover { color: var(--text); background: var(--hover); }
 #later, #cancel { background: var(--hover); }
 #track { height: 8px; border-radius: 4px; margin: var(--pad) 0 var(--gap); background: var(--back); }
 #bar { height: 100%; border-radius: 4px; background: var(--gold); }

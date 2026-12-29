@@ -57,6 +57,8 @@ pub enum Feedback {
     Stopped(Option<String>),
 }
 
+pub const SUPPORT_URL: &str = "https://whyknot.dev/supporters";
+
 pub struct Studio {
     settings: Settings,
     picker: Picker,
@@ -67,6 +69,7 @@ pub struct Studio {
     refresh: bool,
     scan_devices: bool,
     changed: bool,
+    support_requested: bool,
 }
 
 impl Studio {
@@ -94,6 +97,7 @@ impl Studio {
             refresh: false,
             scan_devices: false,
             changed: false,
+            support_requested: false,
         };
         App::new(state, include_str!("studio.html"))
             .stylesheet(include_str!("studio.css"))
@@ -191,6 +195,10 @@ impl Studio {
                     self.notice(ui, "");
                     return;
                 }
+                "support" => {
+                    self.support_requested = true;
+                    return;
+                }
                 _ => {
                     self.update_action(ui, &id);
                     return;
@@ -203,6 +211,10 @@ impl Studio {
 
     pub fn settings(&self) -> &Settings {
         &self.settings
+    }
+
+    pub fn take_support(&mut self) -> bool {
+        std::mem::take(&mut self.support_requested)
     }
 
     fn preset(&self) -> SourceSize {
