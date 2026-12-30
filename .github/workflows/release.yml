@@ -77,7 +77,7 @@ jobs:
           cache: "false"
 
       - name: Set up NSIS
-        uses: RealWhyKnot/workflows/setup-nsis@1d8ceb256af80567a6d3442c8dcd0a52d87ca9e6
+        uses: RealWhyKnot/workflows/setup-nsis@f3f6135c86057957ccf66079f7d58f3905564d50
 
       - name: Build the setup, portable zip, and integrity manifest
         id: build
