@@ -12,7 +12,7 @@ jobs:
   tag:
     permissions:
       contents: write
-    uses: RealWhyKnot/workflows/.github/workflows/nightly-beta.yml@1d8ceb256af80567a6d3442c8dcd0a52d87ca9e6
+    uses: RealWhyKnot/workflows/.github/workflows/nightly-beta.yml@f3f6135c86057957ccf66079f7d58f3905564d50
 
   release:
     needs: tag
