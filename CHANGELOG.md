@@ -9,6 +9,7 @@
 
 ### Changed
 
+- **deps:** Bump ureq to 3.6.1 (cf59373)
 - **deps:** Bump thiserror from 2.0.21 to 2.0.24 (#23) (f368b47)
 
 ### Fixed
